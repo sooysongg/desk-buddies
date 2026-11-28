@@ -33,14 +33,27 @@ final class SupabaseAuth {
 
     var userId: String? { session?.userId }
 
+    /// One renewal at a time: refresh tokens can only be used once, so two at
+    /// the same moment would make Supabase reject the second.
+    private var renewal: Task<Session, Error>?
+
     /// A valid access token, refreshing or signing in when needed.
+    /// Only signs up a new account when there is no session at all, so the
+    /// device never silently loses its room memberships.
     func accessToken() async throws -> String {
         if let s = session, s.expiresAt.timeIntervalSinceNow > 120 { return s.accessToken }
-        if let s = session, let fresh = try? await authRequest("/auth/v1/token?grant_type=refresh_token",
-                                                               body: ["refresh_token": s.refreshToken]) {
-            return fresh.accessToken
+        if let running = renewal { return try await running.value.accessToken }
+        let current = session
+        let task = Task { () throws -> Session in
+            if let current {
+                return try await self.authRequest("/auth/v1/token?grant_type=refresh_token",
+                                                  body: ["refresh_token": current.refreshToken])
+            }
+            return try await self.authRequest("/auth/v1/signup", body: ["data": [String: String]()])
         }
-        return try await authRequest("/auth/v1/signup", body: ["data": [String: String]()]).accessToken
+        renewal = task
+        defer { renewal = nil }
+        return try await task.value.accessToken
     }
 
     /// Calls a database function and returns its JSON result.
