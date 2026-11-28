@@ -22,12 +22,12 @@
 </script>
 
 <style>
-  :root { --glass: rgba(255,255,255,0.66); --bubble: rgba(32,32,34,0.95); --text: #1d1d1f; --accent: #0a84ff; }
+  :root { --glass: rgba(255,255,255,0.66); --text: #1d1d1f; --accent: #0a84ff; }
   @media (prefers-color-scheme: dark) { :root { --glass: rgba(58,58,62,0.62); --text: #f5f5f7; } }
   html, body { margin: 0; background: transparent; overflow: hidden; user-select: none;
                font: 12px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: var(--text); }
   /* The window is exactly as big as #wrap; it grows upward when a bubble shows. */
-  #wrap { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; }
+  #wrap { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; }
   .strip { display: flex; gap: 8px; align-items: flex-end; padding: 6px 12px; border-radius: 20px; min-height: 60px;
            background: var(--glass); backdrop-filter: blur(24px) saturate(1.6);
            box-shadow: 0 0 0 0.5px rgba(0,0,0,0.14), 0 6px 18px rgba(0,0,0,0.16); }
@@ -37,40 +37,53 @@
                      background: linear-gradient(#d6d6d6, #a9a9a9); color: #fff; font-weight: 600; font-size: 15px; }
   .buddy.offline { opacity: 0.55; }
   .hint { align-self: center; padding: 0 6px; font-size: 12px; opacity: 0.75; max-width: 220px; }
-  .bubble { max-width: 220px; width: max-content; background: var(--bubble); color: #fff; border-radius: 10px;
-            padding: 8px 12px; text-align: center; position: relative; }
-  .bubble::after { content: ""; position: absolute; top: 100%; left: var(--arrow, 50%); margin-left: -7px;
-                   border: 7px solid transparent; border-top-color: var(--bubble); }
-  .bubble b { display: block; font-size: 12px; }
-  .bubble .text { color: rgba(255,255,255,0.8); white-space: pre-wrap; margin-top: 2px; }
+  /* Boxes and bubbles follow the system's light or dark mode. */
+  :root { --box: #fbfbfd; --box-text: #1d1d1f; --box-muted: rgba(0,0,0,0.56); --box-faint: rgba(0,0,0,0.38);
+          --chip: rgba(0,0,0,0.06); --box-border: rgba(0,0,0,0.10); --sep: rgba(0,0,0,0.08); }
+  @media (prefers-color-scheme: dark) {
+    :root { --box: #2b2b2e; --box-text: #f5f5f7; --box-muted: rgba(255,255,255,0.66); --box-faint: rgba(255,255,255,0.42);
+            --chip: rgba(255,255,255,0.10); --box-border: rgba(255,255,255,0.12); --sep: rgba(255,255,255,0.10); }
+  }
+  #wrap { padding: 12px; }
+  .bubble { max-width: 220px; width: max-content; box-sizing: border-box; background: var(--box); color: var(--box-text);
+            border-radius: 12px; padding: 8px 12px; text-align: center; position: relative; margin-bottom: 4px;
+            box-shadow: 0 0 0 0.5px var(--box-border), 0 4px 14px rgba(0,0,0,0.14); }
+  /* Arrow: a small rotated square in the box colour, with the same thin border. */
+  .bubble::after { content: ""; position: absolute; top: 100%; left: var(--arrow, 50%); width: 10px; height: 10px;
+                   background: var(--box); transform: translate(-50%, -50%) rotate(45deg);
+                   box-shadow: 0.5px 0.5px 0 0 var(--box-border); }
+  .bubble b { display: block; font-size: 12px; font-weight: 600; }
+  .bubble .text { color: var(--box-muted); white-space: pre-wrap; margin-top: 3px; }
   .bubble.msg { cursor: pointer; } .bubble.msg b { font-weight: 400; }
   .bubble.info { text-align: left; }
   .bubble.info .head { display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }
-  .bubble.info .head span { color: rgba(255,255,255,0.7); font-size: 11px; white-space: nowrap; }
+  .bubble.info .head span { color: var(--box-muted); font-size: 11px; white-space: nowrap; }
   .acts { display: flex; gap: 6px; margin-top: 8px; justify-content: center; }
   .bubble.info .acts { justify-content: flex-start; }
-  .history { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.14);
-             display: grid; gap: 3px; max-height: 132px; overflow-y: auto; }
+  .acts button { border: 0; border-radius: 7px; padding: 4px 10px; font: inherit; font-size: 11px; cursor: pointer;
+                 background: var(--chip); color: var(--box-text); }
+  .acts button.primary { background: var(--accent); color: #fff; }
+  .showHistory { display: block; margin-top: 6px; border: 0; background: none; padding: 0; font: inherit; font-size: 11px;
+                 color: var(--box-muted); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .showHistory:hover { color: var(--box-text); }
+  .history { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--sep);
+             display: grid; gap: 4px; max-height: 132px; overflow-y: auto; scrollbar-width: thin; }
   .history[hidden] { display: none; }
-  .showHistory { margin-top: 6px; border: 0; background: none; padding: 0; font: inherit; font-size: 11px;
-                 color: rgba(255,255,255,0.6); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   .history .line { display: flex; gap: 8px; align-items: baseline; }
-  .history .line time { color: rgba(255,255,255,0.45); font-size: 10px; flex: none; }
+  .history .line time { color: var(--box-faint); font-size: 10px; flex: none; font-variant-numeric: tabular-nums; }
   .history .line span { white-space: pre-wrap; }
-  .history .line.mine span { color: rgba(255,255,255,0.6); }
+  .history .line.mine span { color: var(--box-muted); }
   #slot { display: flex; flex-direction: column; align-items: flex-start; align-self: stretch; }
-  .acts button { border: 0; border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 11px; cursor: pointer;
-                 background: rgba(255,255,255,0.16); color: #fff; }
-  .acts button.primary { background: var(--accent); }
   /* One box: name and status, song/note, today's messages (on request), message field. */
-  .composer { width: 240px; box-sizing: border-box; }
+  .composer { width: 240px; padding: 10px 12px; }
   .composer .field { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
   .composer .field:first-child { margin-top: 0; }
   .composer input { flex: 1; min-width: 0; box-sizing: border-box; font: inherit; font-size: 12px; padding: 6px 10px;
-                    border-radius: 8px; border: 0; outline: none; background: rgba(255,255,255,0.14); color: #fff; }
-  .composer input::placeholder { color: rgba(255,255,255,0.5); }
-  .composer .wave { border: 0; border-radius: 8px; padding: 4px 8px; font-size: 14px; cursor: pointer;
-                    background: rgba(255,255,255,0.14); }
+                    border-radius: 8px; border: 0; outline: none; background: var(--chip); color: var(--box-text); }
+  .composer input:focus { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent); }
+  .composer input::placeholder { color: var(--box-faint); }
+  .composer .wave { border: 0; border-radius: 8px; padding: 4px 8px; font-size: 14px; cursor: pointer; background: var(--chip); }
+  .composer .wave:disabled { opacity: 0.45; cursor: default; }
 </style>
 </head>
 <body>
@@ -373,8 +386,9 @@ function pointAt(b, id) {
   const buddy = $("strip").querySelector(`.buddy[data-id="${id}"]`);
   const wrap = $("wrap").getBoundingClientRect();
   if (!buddy) { b.style.alignSelf = "center"; return; }
-  const center = buddy.getBoundingClientRect().left + buddy.offsetWidth / 2 - wrap.left - 8; // 8 = wrap padding
-  const width = b.offsetWidth, room = wrap.width - 16;
+  const pad = parseFloat(getComputedStyle($("wrap")).paddingLeft) || 0;
+  const center = buddy.getBoundingClientRect().left + buddy.offsetWidth / 2 - wrap.left - pad;
+  const width = b.offsetWidth, room = wrap.width - 2 * pad;
   const left = Math.max(0, Math.min(center - width / 2, room - width));
   b.style.marginLeft = left + "px";
   b.style.setProperty("--arrow", Math.max(12, Math.min(center - left, width - 12)) + "px");

@@ -59,6 +59,29 @@ struct StripView: View {
     }
 }
 
+// MARK: - Box colours (follow light and dark mode)
+
+extension Color {
+    private static func adaptive(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { a in
+            a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    }
+    static let boxFill = adaptive(light: NSColor(white: 0.985, alpha: 0.98), dark: NSColor(white: 0.17, alpha: 0.98))
+    static let boxBorder = adaptive(light: NSColor(white: 0, alpha: 0.10), dark: NSColor(white: 1, alpha: 0.12))
+    static let chip = adaptive(light: NSColor(white: 0, alpha: 0.06), dark: NSColor(white: 1, alpha: 0.10))
+}
+
+/// The box shape used by bubbles and the message box: fill, hairline border, soft shadow.
+struct BoxBackground: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(Color.boxFill)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.boxBorder, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.14), radius: 7, y: 2)
+    }
+}
+
 // MARK: - Bubble view
 
 struct BubbleView: View {
@@ -91,7 +114,7 @@ struct BubbleView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(bubble.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                         Spacer(minLength: 0)
-                        Text(trailing).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                        Text(trailing).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 } else {
                     Text(bubble.title).font(.system(size: 12, weight: bubble.isMessage ? .regular : .semibold))
@@ -99,7 +122,7 @@ struct BubbleView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let sub = bubble.subtitle {
-                    Text(sub).font(.system(size: 11)).foregroundStyle(.white.opacity(0.78))
+                    Text(sub).font(.system(size: 11)).foregroundStyle(.secondary)
                         .multilineTextAlignment(bubble.trailing == nil ? .center : .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -112,17 +135,17 @@ struct BubbleView: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 11))
                     .underline()
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(.secondary)
                 }
                 if !bubble.history.isEmpty && showHistory {
-                    Divider().overlay(Color.white.opacity(0.15))
+                    Divider()
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(bubble.history.enumerated()), id: \.offset) { _, line in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(line.time).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
+                                Text(line.time).font(.system(size: 10)).foregroundStyle(.tertiary)
                                 Text((line.mine ? "You: " : "") + line.text)
                                     .font(.system(size: 11))
-                                    .foregroundStyle(.white.opacity(line.mine ? 0.6 : 0.9))
+                                    .foregroundStyle(line.mine ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -139,7 +162,8 @@ struct BubbleView: View {
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 4)
                                     .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(a.primary ? Color.accentColor : Color.white.opacity(0.16)))
+                                        .fill(a.primary ? Color.accentColor : Color.chip))
+                                    .foregroundStyle(a.primary ? Color.white : Color.primary)
                             }
                             .buttonStyle(.plain)
                         }
@@ -147,14 +171,14 @@ struct BubbleView: View {
                     .padding(.top, 2)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(width: Self.width(for: bubble))
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(white: 0.13).opacity(0.95)))
-            Triangle().fill(Color(white: 0.13).opacity(0.95)).frame(width: 14, height: 7)
+            .background(BoxBackground())
+            Triangle().fill(Color.boxFill).frame(width: 14, height: 7).offset(y: -0.5)
         }
-        .padding(4)
+        .padding(10)
         .contentShape(Rectangle())
         .onTapGesture {
             bubble.onTap?()
@@ -310,7 +334,7 @@ final class StripController {
             anchorX = strip.midX
         }
         // Arrow tip just above the strip, never over the avatars.
-        let base = composerFrame().map { $0.maxY - 4 } ?? strip.maxY - 2
+        let base = composerFrame().map { $0.maxY - 16 } ?? strip.maxY - 10
         var origin = NSPoint(x: anchorX - size.width / 2, y: base)
         if let screen = panel.screen ?? NSScreen.main {
             origin.x = min(max(origin.x, screen.frame.minX + 6), screen.frame.maxX - size.width - 6)

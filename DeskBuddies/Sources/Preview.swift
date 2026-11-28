@@ -63,6 +63,23 @@ enum BubblePreview {
             let v = BubbleView(bubble: b) {}
             return (v, NSHostingView(rootView: v).fittingSize)
         }
+        func row(_ dark: Bool) -> some View {
+            HStack(alignment: .bottom, spacing: 20) {
+                ForEach(views.indices, id: \.self) { i in views[i].0.frame(width: views[i].1.width, height: views[i].1.height) }
+            }
+            .padding(16)
+            .background(dark ? Color(red: 0.12, green: 0.14, blue: 0.19) : Color(red: 0.85, green: 0.89, blue: 0.93))
+            .environment(\.colorScheme, dark ? .dark : .light)
+        }
+        for (dark, suffix) in [(false, "-light"), (true, "-dark")] {
+            NSAppearance.current = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let r = ImageRenderer(content: row(dark))
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation,
+               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: suffix + ".png")))
+            }
+        }
         let content = HStack(alignment: .bottom, spacing: 20) {
             ForEach(views.indices, id: \.self) { i in
                 VStack(spacing: 2) {

@@ -57,7 +57,6 @@ private struct ComposerView: View {
     @State private var waved = false
     @FocusState private var focused: Bool
 
-    private let fill = Color(white: 0.13).opacity(0.95)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -66,10 +65,10 @@ private struct ComposerView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(info.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                         Spacer(minLength: 0)
-                        Text(info.status).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                        Text(info.status).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     }
                     if let details = info.details {
-                        Text(details).font(.system(size: 11)).foregroundStyle(.white.opacity(0.78))
+                        Text(details).font(.system(size: 11)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !info.history.isEmpty {
@@ -78,15 +77,15 @@ private struct ComposerView: View {
                             DispatchQueue.main.async { resized(); focused = true }
                         }
                         .buttonStyle(.plain).font(.system(size: 11)).underline()
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(.secondary)
                         if showHistory {
-                            Divider().overlay(Color.white.opacity(0.15))
+                            Divider()
                             VStack(alignment: .leading, spacing: 3) {
                                 ForEach(Array(info.history.suffix(12).enumerated()), id: \.offset) { _, line in
                                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                        Text(line.time).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
+                                        Text(line.time).font(.system(size: 10)).foregroundStyle(.tertiary)
                                         Text((line.mine ? "You: " : "") + line.text).font(.system(size: 11))
-                                            .foregroundStyle(.white.opacity(line.mine ? 0.6 : 0.9))
+                                            .foregroundStyle(line.mine ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
@@ -99,14 +98,14 @@ private struct ComposerView: View {
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.14)))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.chip))
                         .focused($focused)
                         .onSubmit { send(text); close() }
                         .onExitCommand { close() }
                     if info?.canWave == true {
                         Button { wave(); waved = true } label: {
                             Text("👋").font(.system(size: 13)).padding(.horizontal, 7).padding(.vertical, 4)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.14)))
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.chip))
                         }
                         .buttonStyle(.plain).disabled(waved).opacity(waved ? 0.5 : 1)
                         .help("Wave")
@@ -114,14 +113,14 @@ private struct ComposerView: View {
                 }
                 .padding(.top, info == nil ? 0 : 2)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(width: 260, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fill))
-            ComposerArrow().fill(fill).frame(width: 14, height: 7)
+            .background(BoxBackground())
+            ComposerArrow().fill(Color.boxFill).frame(width: 14, height: 7).offset(y: -0.5)
                 .offset(x: arrowOffset)
         }
-        .padding(4)
+        .padding(10)
         .onAppear {
             text = initial
             DispatchQueue.main.async { focused = true }
@@ -176,7 +175,7 @@ final class ComposerController {
         // Centre the box over the person, clamped to the screen; the arrow points at them.
         let s = strip.panel.frame
         let anchorX = target.flatMap { strip.avatarMidX($0.id) } ?? s.midX
-        let width: CGFloat = 268 // box + padding
+        let width: CGFloat = 280 // box + padding
         var x = anchorX - width / 2
         if let screen = strip.panel.screen ?? NSScreen.main {
             x = min(max(x, screen.frame.minX + 8), screen.frame.maxX - width - 8)
@@ -201,7 +200,7 @@ final class ComposerController {
         p.hidesOnDeactivate = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.contentView = host
-        p.setFrameOrigin(NSPoint(x: x, y: s.maxY - 2))
+        p.setFrameOrigin(NSPoint(x: x, y: s.maxY - 10))
         p.makeKeyAndOrderFront(nil)
         panel = p
         // Close when clicking elsewhere, unless something has been typed.
