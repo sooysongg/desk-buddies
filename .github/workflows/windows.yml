@@ -11,6 +11,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: write   # lets the build publish releases in this repo
+
 jobs:
   build:
     runs-on: windows-latest
@@ -50,14 +53,14 @@ jobs:
       - name: Publish update
         if: ${{ inputs.publish }}
         env:
-          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           cd src-tauri/target/release/bundle/nsis
           EXE=$(ls *-setup.exe | head -1)
           NAME="DeskBuddies_${VERSION}_x64-setup.exe"
           cp "$EXE" "$NAME"
-          URL="https://github.com/sooysongg/desk-buddies-updates/releases/download/v${VERSION}/${NAME}"
+          URL="https://github.com/${{ github.repository }}/releases/download/v${VERSION}/${NAME}"
           node -e '
             const fs = require("fs");
             const [version, sig, url] = process.argv.slice(1);
@@ -67,5 +70,5 @@ jobs:
             }, null, 2));
           ' "$VERSION" "$EXE.sig" "$URL"
           gh release create "v${VERSION}" "$NAME" latest.json \
-            --repo sooysongg/desk-buddies-updates \
+            --repo "${{ github.repository }}" \
             --title "Desk Buddies ${VERSION}" --notes "Automatic update for Desk Buddies on Windows."
