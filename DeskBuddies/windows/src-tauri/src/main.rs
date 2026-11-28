@@ -4,7 +4,7 @@
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -25,19 +25,34 @@ fn open_settings(app: AppHandle) {
     show_settings(&app);
 }
 
+/// The settings window is created once at startup (hidden) and only shown/hidden
+/// afterwards: creating windows from tray or command handlers on Windows can
+/// hang WebView2 and leave the window blank.
 fn show_settings(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
-        return;
     }
-    let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+}
+
+fn create_settings(app: &tauri::App) -> tauri::Result<()> {
+    let w = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
         .title("Desk Buddies")
         .inner_size(520.0, 680.0)
         .resizable(false)
         .center()
-        .build();
+        .visible(false)
+        .build()?;
+    let handle = w.clone();
+    // Closing only hides it, so it can be opened again instantly.
+    w.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = handle.hide();
+        }
+    });
+    Ok(())
 }
 
 /// Puts the strip in the bottom-right corner, just above the taskbar.
@@ -68,6 +83,7 @@ fn main() {
         )
         .invoke_handler(tauri::generate_handler![idle_seconds, now_playing, open_settings])
         .setup(|app| {
+            create_settings(app)?;
             let _ = app.global_shortcut().register(Shortcut::new(Some(Modifiers::ALT), Code::Comma));
 
             let working = MenuItem::with_id(app, "working", "Working", true, None::<&str>)?;
