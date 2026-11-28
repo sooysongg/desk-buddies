@@ -37,6 +37,8 @@ Based on the "Virtual desk buddies" exploration in the Diploma Report.
 
 ## Next
 
+- Later: let people customise their look — their own computer (laptop model/colour, desk items) and avatar, not only Memoji.
+
 - Native Windows app for teammates on PCs (starts with Windows, sits by the taskbar without a frame, can detect music). Agreed for later; the browser version is the stopgap.
 
 - Real presence backend (same `Event` enum over e.g. Supabase Realtime) and invites.

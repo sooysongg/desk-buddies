@@ -39,7 +39,7 @@
   .hint { align-self: center; padding: 0 6px; font-size: 12px; opacity: 0.75; max-width: 220px; }
   .bubble { max-width: 220px; width: max-content; background: var(--bubble); color: #fff; border-radius: 10px;
             padding: 8px 12px; text-align: center; position: relative; }
-  .bubble::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -7px;
+  .bubble::after { content: ""; position: absolute; top: 100%; left: var(--arrow, 50%); margin-left: -7px;
                    border: 7px solid transparent; border-top-color: var(--bubble); }
   .bubble b { display: block; font-size: 12px; }
   .bubble .text { color: rgba(255,255,255,0.8); white-space: pre-wrap; margin-top: 2px; }
@@ -49,6 +49,13 @@
   .bubble.info .head span { color: rgba(255,255,255,0.7); font-size: 11px; white-space: nowrap; }
   .acts { display: flex; gap: 6px; margin-top: 8px; justify-content: center; }
   .bubble.info .acts { justify-content: flex-start; }
+  .history { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.14);
+             display: grid; gap: 3px; max-height: 132px; overflow-y: auto; }
+  .history .line { display: flex; gap: 8px; align-items: baseline; }
+  .history .line time { color: rgba(255,255,255,0.45); font-size: 10px; flex: none; }
+  .history .line span { white-space: pre-wrap; }
+  .history .line.mine span { color: rgba(255,255,255,0.6); }
+  #slot { display: flex; flex-direction: column; align-items: flex-start; align-self: stretch; }
   .acts button { border: 0; border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 11px; cursor: pointer;
                  background: rgba(255,255,255,0.16); color: #fff; }
   .acts button.primary { background: var(--accent); }
@@ -88,12 +95,28 @@ async function readAnchor() {
   const p = await win.outerPosition(), s = await win.outerSize();
   anchor = { right: p.x + s.width, bottom: p.y + s.height };
 }
-win.onMoved(async () => { if (Date.now() > ourMoveUntil) await readAnchor(); });
+// Use the spot the strip was left in last time, if it is still on a screen.
+async function restoreAnchor() {
+  try {
+    const saved = JSON.parse(store.get("anchor", "null"));
+    if (!saved) return false;
+    const screens = await T.window.availableMonitors();
+    const onScreen = screens.some(m => saved.right > m.position.x + 40 && saved.right <= m.position.x + m.size.width + 2
+                                       && saved.bottom > m.position.y + 40 && saved.bottom <= m.position.y + m.size.height + 2);
+    if (onScreen) { anchor = saved; return true; }
+  } catch {}
+  return false;
+}
+win.onMoved(async () => {
+  if (Date.now() <= ourMoveUntil) return;
+  await readAnchor();
+  store.set("anchor", JSON.stringify(anchor));
+});
 
 let fitQueue = Promise.resolve();
 function fit() { fitQueue = fitQueue.then(doFit).catch(() => {}); }
 async function doFit() {
-  if (!anchor) await readAnchor();
+  if (!anchor && !(await restoreAnchor())) await readAnchor();
   const r = $("wrap").getBoundingClientRect();
   const scale = await win.scaleFactor();
   const pw = Math.round(Math.ceil(r.width) * scale), ph = Math.round(Math.ceil(r.height) * scale);
@@ -199,6 +222,7 @@ function receive(m) {
     case "wave": if (m.to === me.id && !quiet()) showBubble(m.from, `${p.name} waved at you 👋`, null, [], 5000); break;
     case "chat":
       if (!m.to || m.to === me.id) {
+        remember(m.from, false, m.text);
         if (quiet()) held.push({ id: m.from, text: m.text });
         else showBubble(m.from, m.text, null, [], 15000, () => openComposer(m.from));
       }
@@ -215,6 +239,15 @@ function showHeld() {
 }
 
 function wave(id) { send("wave", { to: id }); }
+
+// Today's conversation per person (both ways), kept on this device only.
+function historyKey(id) { return "chat:" + today() + ":" + id; }
+function history(id) { try { return JSON.parse(store.get(historyKey(id), "[]")); } catch { return []; } }
+function remember(id, mine, text) {
+  const list = history(id);
+  list.push({ mine, text, t: new Date().toTimeString().slice(0, 5) });
+  store.set(historyKey(id), JSON.stringify(list.slice(-100)));
+}
 
 // ---------- My status ----------
 function choose(p) {
@@ -278,12 +311,13 @@ function showInfo(id) {
   const acts = [];
   if (p.presence === "working") acts.push(["Wave", () => wave(id)]);
   acts.push(["Message", () => openComposer(id), true]);
-  showBubble(id, p.name, statusDetails(p), acts, 6000, null, statusLabel(p));
+  const lines = history(id);
+  showBubble(id, p.name, statusDetails(p), acts, lines.length ? 15000 : 6000, null, statusLabel(p), lines);
 }
 
 let bubbleTimer = null;
 function clearSlot() { clearTimeout(bubbleTimer); $("slot").innerHTML = ""; }
-function showBubble(id, title, text, actions, ms, onClick, trailing) {
+function showBubble(id, title, text, actions, ms, onClick, trailing, lines) {
   clearSlot();
   const b = document.createElement("div");
   b.className = "bubble" + (onClick ? " msg" : "") + (trailing ? " info" : "");
@@ -291,6 +325,18 @@ function showBubble(id, title, text, actions, ms, onClick, trailing) {
   b.querySelector("b").textContent = title;
   if (trailing) b.querySelector(".head span").textContent = trailing;
   if (text) b.querySelector(".text").textContent = text;
+  if (lines && lines.length) {
+    const h = document.createElement("div"); h.className = "history";
+    for (const l of lines) {
+      const row = document.createElement("div"); row.className = "line" + (l.mine ? " mine" : "");
+      const time = document.createElement("time"); time.textContent = l.t;
+      const span = document.createElement("span"); span.textContent = (l.mine ? "You: " : "") + l.text;
+      row.append(time, span); h.appendChild(row);
+    }
+    const acts = b.querySelector(".acts");
+    acts ? b.insertBefore(h, acts) : b.appendChild(h);
+    b.style.width = "220px";
+  }
   for (const [label, fn, primary] of actions) {
     const btn = document.createElement("button"); btn.textContent = label; if (primary) btn.className = "primary";
     btn.onclick = (e) => { e.stopPropagation(); clearSlot(); fn && fn(); };
@@ -298,8 +344,22 @@ function showBubble(id, title, text, actions, ms, onClick, trailing) {
   }
   b.onclick = () => { clearSlot(); onClick && onClick(); };
   $("slot").appendChild(b);
+  pointAt(b, id);
+  b.querySelector(".history")?.scrollTo(0, 1e6);
   bubbleTimer = setTimeout(clearSlot, ms);
 }
+// Put the bubble above the person it is about, with the arrow pointing at them.
+function pointAt(b, id) {
+  const buddy = $("strip").querySelector(`.buddy[data-id="${id}"]`);
+  const wrap = $("wrap").getBoundingClientRect();
+  if (!buddy) { b.style.alignSelf = "center"; return; }
+  const center = buddy.getBoundingClientRect().left + buddy.offsetWidth / 2 - wrap.left - 8; // 8 = wrap padding
+  const width = b.offsetWidth, room = wrap.width - 16;
+  const left = Math.max(0, Math.min(center - width / 2, room - width));
+  b.style.marginLeft = left + "px";
+  b.style.setProperty("--arrow", Math.max(12, Math.min(center - left, width - 12)) + "px");
+}
+
 // Clicking anywhere else (another app) closes bubbles.
 window.addEventListener("blur", () => { if (!$("slot").querySelector(".composer")) clearSlot(); });
 
@@ -315,6 +375,7 @@ function openComposer(toId) {
     if (e.key === "Enter" && input.value.trim()) {
       const text = input.value.trim();
       send("chat", { to: to || undefined, text });
+      for (const id of (to ? [to] : [...peers.keys()])) remember(id, true, text);
       clearSlot();
       const shown = to || [...peers.keys()][0];
       const peer = peers.get(shown);

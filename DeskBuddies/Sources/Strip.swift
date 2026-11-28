@@ -76,6 +76,7 @@ struct BubbleView: View {
         let buttons = b.actions.reduce(CGFloat(0)) { $0 + w($1.title, .systemFont(ofSize: 11, weight: .medium)) + 20 }
             + CGFloat(max(0, b.actions.count - 1)) * 6
         widest = max(widest, buttons)
+        if !b.history.isEmpty { widest = max(widest, 196) }
         return min(ceil(widest) + 28, 240)
     }
 
@@ -98,6 +99,20 @@ struct BubbleView: View {
                     Text(sub).font(.system(size: 11)).foregroundStyle(.white.opacity(0.78))
                         .multilineTextAlignment(bubble.trailing == nil ? .center : .leading)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if !bubble.history.isEmpty {
+                    Divider().overlay(Color.white.opacity(0.15))
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(bubble.history.enumerated()), id: \.offset) { _, line in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(line.time).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
+                                Text((line.mine ? "You: " : "") + line.text)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.white.opacity(line.mine ? 0.6 : 0.9))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
                 }
                 if !bubble.actions.isEmpty {
                     HStack(spacing: 6) {

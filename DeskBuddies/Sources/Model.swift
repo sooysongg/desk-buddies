@@ -135,6 +135,13 @@ struct BubbleAction: Identifiable {
     let run: () -> Void
 }
 
+/// One line of today's conversation with a teammate.
+struct ChatLine: Codable {
+    let mine: Bool
+    let text: String
+    let time: String
+}
+
 struct Bubble: Identifiable {
     let id = UUID()
     let memberId: String
@@ -147,6 +154,8 @@ struct Bubble: Identifiable {
     /// Plain message text (no bold title); clicking the bubble runs `onTap`.
     var isMessage = false
     var onTap: (() -> Void)? = nil
+    /// Today's conversation, shown in the info box.
+    var history: [ChatLine] = []
 }
 
 // MARK: - App state
@@ -182,6 +191,22 @@ final class AppState: ObservableObject {
     private var isIdle = false
     private var inMeeting = false
     let calendar = CalendarMonitor()
+    /// Today's conversations per teammate (both ways), kept on this Mac only.
+    private var chatLog: [String: [ChatLine]] = Storage.loadChat(day: AppState.today)
+    private var chatDay = AppState.today
+
+    private func remember(_ memberId: String, mine: Bool, _ text: String) {
+        if chatDay != Self.today { chatLog = [:]; chatDay = Self.today }
+        let f = DateFormatter(); f.dateFormat = "HH:mm"
+        chatLog[memberId, default: []].append(ChatLine(mine: mine, text: text, time: f.string(from: Date())))
+        chatLog[memberId] = Array(chatLog[memberId, default: []].suffix(100))
+        Storage.saveChat(chatLog, day: chatDay)
+    }
+
+    func history(with memberId: String) -> [ChatLine] {
+        chatDay == Self.today ? chatLog[memberId, default: []] : []
+    }
+
     /// Messages that arrived while I was in Focus or a meeting; shown afterwards.
     private var held: [(member: Member, text: String)] = []
     private var doneForToday: Bool {
@@ -394,6 +419,7 @@ final class AppState: ObservableObject {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         transport.send(.message(from: me.id, to: member?.id, text: t))
+        for m in (member.map { [$0] } ?? teammates) { remember(m.id, mine: true, t) }
         let target = member ?? teammates.first
         if let target {
             switch target.presence {
@@ -507,8 +533,10 @@ final class AppState: ObservableObject {
         }
         actions.append(BubbleAction(title: "Message", primary: true) { [weak self] in self?.openComposer(m) })
         let title = m.city.isEmpty ? m.name : "\(m.name) · \(m.city)"
+        let lines = history(with: m.id)
         bubble = Bubble(memberId: m.id, title: title, subtitle: m.statusDetails(shareTrack: true),
-                        actions: actions, duration: 6, trailing: m.statusLabel)
+                        actions: actions, duration: lines.isEmpty ? 6 : 15, trailing: m.statusLabel,
+                        history: Array(lines.suffix(8)))
     }
 
     func wave(at m: Member) {
@@ -548,6 +576,7 @@ final class AppState: ObservableObject {
             return
         case let .message(from, to, text):
             guard to == nil || to == me.id, let m = ensureMember(from) else { return }
+            remember(m.id, mine: false, text)
             if isQuiet { held.append((m, text)); return }
             // The bubble sits above the sender, so no name; click it to reply.
             bubble = Bubble(memberId: m.id, title: text, duration: 15, isMessage: true,

@@ -175,3 +175,25 @@ enum StickerReader {
         return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 }
+
+// MARK: - Today's conversations (this Mac only)
+
+extension Storage {
+    static func chatURL(day: String) -> URL { root.appendingPathComponent("chat-\(day).json") }
+
+    static func loadChat(day: String) -> [String: [ChatLine]] {
+        guard let data = try? Data(contentsOf: chatURL(day: day)),
+              let log = try? JSONDecoder().decode([String: [ChatLine]].self, from: data) else { return [:] }
+        return log
+    }
+
+    static func saveChat(_ log: [String: [ChatLine]], day: String) {
+        try? JSONEncoder().encode(log).write(to: chatURL(day: day), options: .atomic)
+        // Keep only today's file.
+        if let files = try? FileManager.default.contentsOfDirectory(atPath: root.path) {
+            for f in files where f.hasPrefix("chat-") && f != "chat-\(day).json" {
+                try? FileManager.default.removeItem(at: root.appendingPathComponent(f))
+            }
+        }
+    }
+}

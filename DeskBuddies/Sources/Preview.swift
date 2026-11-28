@@ -53,6 +53,10 @@ enum BubblePreview {
                    actions: [BubbleAction(title: "Wave", primary: false) {}, BubbleAction(title: "Message", primary: true) {}],
                    trailing: "Working"),
             Bubble(memberId: "x", title: "Henrik", actions: [BubbleAction(title: "Message", primary: true) {}], trailing: "Away"),
+            Bubble(memberId: "x", title: "Henrik", actions: [BubbleAction(title: "Wave", primary: false) {}, BubbleAction(title: "Message", primary: true) {}],
+                   trailing: "Working", history: [ChatLine(mine: false, text: "lunch?", time: "11:52"),
+                                                   ChatLine(mine: true, text: "yes! 12:15 at the usual place?", time: "11:53"),
+                                                   ChatLine(mine: false, text: "👍", time: "11:53")]),
             Bubble(memberId: "x", title: "Can you check the doc I sent before the meeting at three?", isMessage: true, onTap: {}),
         ]
         let views = samples.map { b -> (BubbleView, NSSize) in
