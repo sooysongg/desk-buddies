@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk Buddies</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,__OWNER_ICON__">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+  :root {
+    --bg: #f5f5f7; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7;
+    --accent: #0a84ff; --glass: rgba(255,255,255,0.62); --bubble: rgba(32,32,34,0.95);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1c1e; --card: #2c2c2e; --text: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --glass: rgba(60,60,64,0.55); }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  input[type=text] { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 0; flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button.on, button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .drop { width: 96px; height: 96px; border: 1.5px dashed var(--line); border-radius: 12px; display: grid; place-items: center; text-align: center; font-size: 11px; color: var(--muted); cursor: pointer; overflow: hidden; flex: none; }
+  .drop img { width: 100%; height: 100%; object-fit: contain; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #999; display: inline-block; }
+  .dot.ok { background: #34c759; }
+
+  /* The strip (also used inside the pop-out window) */
+  #stripHost { display: flex; justify-content: center; padding: 70px 0 10px; position: relative; }
+  .strip { position: relative; display: flex; gap: 8px; padding: 6px 12px; border-radius: 20px; background: var(--glass);
+           backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6);
+           box-shadow: 0 0 0 0.5px rgba(0,0,0,0.12), 0 6px 20px rgba(0,0,0,0.12); min-height: 72px; align-items: flex-end; }
+  .buddy { width: 60px; height: 70px; position: relative; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; }
+  .buddy img { width: 60px; height: 70px; object-fit: contain; object-position: bottom; }
+  .buddy.offline { opacity: 0.55; }
+  .empty { color: var(--muted); font-size: 12px; padding: 0 8px; align-self: center; }
+  .bubble { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 220px; background: var(--bubble); color: #fff;
+            border-radius: 10px; padding: 8px 12px; font-size: 12px; z-index: 10; text-align: center; }
+  .bubble::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -7px; border: 7px solid transparent; border-top-color: var(--bubble); }
+  .bubble b { display: block; font-size: 12px; }
+  .bubble.msg { cursor: pointer; }
+  .bubble.info { text-align: left; }
+  .bubble.info .head { display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }
+  .bubble.info .head span { color: rgba(255,255,255,0.7); font-size: 11px; white-space: nowrap; }
+  .bubble.info .acts { justify-content: flex-start; }
+  .bubble.msg b { font-weight: 400; }
+  .bubble .text { color: rgba(255,255,255,0.8); white-space: pre-wrap; margin-top: 2px; }
+  .bubble .acts { display: flex; gap: 6px; margin-top: 8px; justify-content: center; }
+  .bubble .acts button { flex: none; padding: 4px 10px; border: 0; background: rgba(255,255,255,0.16); color: #fff; font-size: 11px; }
+  .bubble .acts button.primary { background: var(--accent); }
+  .composer { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 260px; z-index: 11; }
+  .composer input { width: 100%; background: var(--card); border-radius: 12px; padding: 9px 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.18); }
+  body.pip { background: transparent; }
+  body.pip #stripHost { padding: 64px 6px 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Desk Buddies</h1>
+  <p class="sub">See your teammates at their desks. Press <b>,</b> to send a quick message.</p>
+
+  <div class="card">
+    <div id="stripHost">
+      <div class="strip" id="strip"><span class="empty" id="empty">Waiting for teammates…</span></div>
+    </div>
+    <div class="row" style="justify-content:center; margin-top:6px">
+      <button id="pop" class="primary">Pop out (stays on top)</button>
+      <span class="muted"><span class="dot" id="dot"></span> <span id="conn">Connecting…</span></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>You</h2>
+    <div class="row" style="align-items:flex-start">
+      <label class="drop" id="drop" title="Click to choose, or paste/drop an image">
+        <span id="dropText">Your Memoji or picture<br>click, paste or drop</span>
+        <input type="file" id="file" accept="image/*" hidden>
+      </label>
+      <div style="flex:1; display:grid; gap:8px">
+        <input type="text" id="name" placeholder="Your name">
+        <div class="row" id="statusRow">
+          <button data-p="working">Working</button>
+          <button data-p="focus">Focus</button>
+          <button data-p="offline">Done for today</button>
+        </div>
+        <input type="text" id="note" placeholder="A note teammates see when they click you">
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="idleBtn">Allow away detection</button>
+      <span class="muted" id="idleInfo">Shows you as away after 5 minutes without using the computer.</span>
+    </div>
+  </div>
+  <p class="muted">Tip: with an iPhone you can make a Memoji in Messages and save a sticker as an image, then drop it in the box above.</p>
+</main>
+
+<script>
+const CONFIG = { url: "__SUPABASE_URL__", key: "__SUPABASE_KEY__", room: "__ROOM__", invite: "__INVITE__",
+                 name: "__MATE_NAME__", avatar: "__MATE_AVATAR__" };
+const filled = (v) => v && !v.startsWith("__");
+const $ = (id) => document.getElementById(id);
+// The strip can live in the pop-out window, so look there first.
+const el = (id) => (pipWindow && pipWindow.document.getElementById(id)) || document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("db." + k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("db." + k, v); } catch {} },
+};
+const today = new Date().toISOString().slice(0, 10);
+const me = {
+  id: store.get("id", null) || (() => { const id = crypto.randomUUID(); store.set("id", id); return id; })(),
+  name: store.get("name", "") || (CONFIG.name.startsWith("__") ? "" : CONFIG.name),
+  presence: store.get("doneDay", "") === today ? "offline" : "working",
+  chosen: "working",
+  note: store.get("note", ""),
+  // base64 PNG without prefix; the file can come with one built in
+  avatar: store.get("avatar", null) || (CONFIG.avatar && !CONFIG.avatar.startsWith("__") ? CONFIG.avatar : null),
+  idle: false,
+};
+const peers = new Map(); // id -> { name, presence, note, track, frame, lastSeen }
+let channel = null, joined = false;
+let pipWindow = null;
+
+// ---------- Connection ----------
+function setConn(text, ok) { $("conn").textContent = text; $("dot").classList.toggle("ok", !!ok); }
+
+async function connect() {
+  if (!filled(CONFIG.url)) { setConn("This file has no connection. Ask for a new file.", false); return; }
+  const client = supabase.createClient(CONFIG.url, CONFIG.key);
+  let room = filled(CONFIG.room) ? CONFIG.room : null; // old open rooms
+  let isPrivate = false;
+  if (!room) {
+    // Private room: an anonymous account for this browser, then the invite (used once).
+    if (!filled(CONFIG.invite)) { setConn("This file has no invite. Ask for a new file.", false); return; }
+    setConn("Signing in…", false);
+    let { data: { session } } = await client.auth.getSession();
+    if (!session) {
+      const { data, error } = await client.auth.signInAnonymously();
+      if (error) { setConn("Couldn't sign in: " + error.message, false); return; }
+      session = data.session;
+    }
+    room = store.get("room:" + CONFIG.invite, null);
+    if (!room) {
+      const { data, error } = await client.rpc("redeem_invite", { c: CONFIG.invite });
+      if (error) { setConn("This invite can't be used (" + error.message + "). Ask for a new file.", false); return; }
+      room = data;
+      store.set("room:" + CONFIG.invite, room);
+    }
+    await client.realtime.setAuth(session.access_token);
+    client.auth.onAuthStateChange((_event, s) => { if (s) client.realtime.setAuth(s.access_token); });
+    isPrivate = true;
+  }
+  channel = client.channel(room, { config: { private: isPrivate, broadcast: { self: false } } });
+  channel.on("broadcast", { event: "msg" }, ({ payload }) => receive(payload));
+  channel.subscribe((status, err) => {
+    if (status === "SUBSCRIBED") {
+      joined = true; setConn("Connected", true);
+      send("hello"); sendState(); sendAvatar();
+      if (store.get("startedDay", "") !== today && me.presence !== "offline") { store.set("startedDay", today); send("started"); }
+    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      joined = false;
+      const why = String(err?.message || "");
+      setConn(/unauthorized|permission/i.test(why) ? "Not allowed into this room. Ask for a new file." : "Connection problem, retrying…", false);
+    } else if (status === "CLOSED") {
+      joined = false; setConn("Disconnected", false);
+    }
+  });
+}
+
+function send(kind, extra = {}) {
+  if (!channel) return;
+  channel.send({ type: "broadcast", event: "msg",
+    payload: { v: 1, kind, from: me.id, name: me.name || "Teammate", platform: "web", ...extra } });
+}
+function sendState() { send("state", { presence: effective(), note: me.note }); }
+function sendAvatar() { if (me.avatar) send("avatar", { image: me.avatar }); }
+function effective() { return me.presence === "offline" ? "offline" : (me.idle ? "away" : me.presence); }
+
+function receive(m) {
+  if (!m || m.from === me.id) return;
+  const p = peers.get(m.from) || { name: "Teammate", presence: "working", note: "", frame: null, lastSeen: 0 };
+  p.name = m.name || p.name; p.lastSeen = Date.now();
+  peers.set(m.from, p);
+  switch (m.kind) {
+    case "hello": sendState(); sendAvatar(); break;
+    case "state":
+      p.presence = ["working", "focus", "meeting", "away", "offline"].includes(m.presence) ? m.presence : "working";
+      p.note = m.note || ""; p.track = m.track || null;
+      break;
+    case "frame": p.frame = m.image; break;
+    case "started": if (quiet()) break; showBubble(m.from, `${p.name} just started working`, null, [["Wave back", () => wave(m.from), true]], 10000); break;
+    case "wave": if (m.to === me.id && !quiet()) showBubble(m.from, `${p.name} waved at you 👋`, null, [], 5000); break;
+    case "chat":
+      // Sits above the sender, so no name; click the bubble to reply.
+      if (!m.to || m.to === me.id) {
+        if (quiet()) held.push({ id: m.from, text: m.text });
+        else showBubble(m.from, m.text, null, [], 15000, () => openComposer(m.from));
+      }
+      break;
+  }
+  render();
+}
+
+// Focus is quiet: messages wait and are shown when it ends.
+const held = [];
+function quiet() { return effective() === "focus"; }
+function showHeld() {
+  if (quiet() || !held.length) return;
+  const bySender = new Map();
+  for (const h of held.splice(0)) bySender.set(h.id, [...(bySender.get(h.id) || []), h.text]);
+  [...bySender].forEach(([id, texts], i) =>
+    setTimeout(() => showBubble(id, texts.join("\n"), null, [], 15000, () => openComposer(id)), 500 + i * 8000));
+}
+
+function wave(id) { send("wave", { to: id }); }
+
+// ---------- My status ----------
+function choose(p) {
+  if (p === "offline") store.set("doneDay", today); else store.set("doneDay", "");
+  me.presence = p; if (p !== "offline") me.chosen = p;
+  renderMe(); sendState(); showHeld();
+}
+function renderMe() {
+  document.querySelectorAll("#statusRow button").forEach(b => b.classList.toggle("on", b.dataset.p === me.presence));
+  $("name").value = me.name; $("note").value = me.note;
+  if (me.avatar) $("drop").querySelector("span").innerHTML = `<img alt="" src="data:image/png;base64,${me.avatar}">`;
+}
+document.querySelectorAll("#statusRow button").forEach(b => b.onclick = () => choose(b.dataset.p));
+$("name").onchange = () => { me.name = $("name").value.trim(); store.set("name", me.name); sendState(); };
+$("note").onchange = () => { me.note = $("note").value.trim(); store.set("note", me.note); sendState(); };
+
+// Picture: click, paste or drop. Resized to keep messages small.
+function useImageFile(file) {
+  if (!file || !file.type.startsWith("image/")) return;
+  const img = new Image();
+  img.onload = () => {
+    const s = Math.min(1, 256 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    me.avatar = c.toDataURL("image/png").split(",")[1];
+    store.set("avatar", me.avatar); renderMe(); sendAvatar();
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(file);
+}
+$("file").onchange = (e) => useImageFile(e.target.files[0]);
+$("drop").ondragover = (e) => e.preventDefault();
+$("drop").ondrop = (e) => { e.preventDefault(); useImageFile(e.dataTransfer.files[0]); };
+document.addEventListener("paste", (e) => {
+  const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"));
+  if (item) useImageFile(item.getAsFile());
+});
+
+// Away detection is on by default. Chrome/Edge ask for permission once, and only
+// after a click, so it starts at once if allowed before, otherwise on the first click.
+let idleRunning = false;
+async function startIdle(ask) {
+  if (idleRunning) return;
+  if (!("IdleDetector" in window)) {
+    $("idleInfo").textContent = "This browser can't detect idle time. Use Chrome or Edge.";
+    $("idleBtn").hidden = true; return;
+  }
+  try {
+    if (ask && await IdleDetector.requestPermission() !== "granted") {
+      $("idleInfo").textContent = "Away detection was declined. Click the button to allow it.";
+      $("idleBtn").hidden = false; return;
+    }
+    const d = new IdleDetector();
+    d.addEventListener("change", () => { me.idle = d.userState === "idle"; sendState(); });
+    await d.start({ threshold: 5 * 60 * 1000 });
+    idleRunning = true;
+    $("idleBtn").hidden = true;
+    $("idleInfo").textContent = "Away detection is on: you show as away after 5 minutes without using the computer.";
+  } catch (err) {
+    $("idleBtn").hidden = false;
+    $("idleInfo").textContent = "Away detection is off: " + err.message;
+  }
+}
+$("idleBtn").hidden = true;
+$("idleBtn").onclick = () => startIdle(true);
+(async () => {
+  let state = "prompt";
+  try { state = (await navigator.permissions.query({ name: "idle-detection" })).state; } catch {}
+  if (state === "granted") startIdle(false);
+  else if (state === "denied") { $("idleBtn").hidden = false; $("idleInfo").textContent = "Away detection is blocked in this browser's site settings."; }
+  else {
+    $("idleInfo").textContent = "Away detection turns on at your first click (the browser asks once).";
+    document.addEventListener("pointerdown", () => startIdle(true), { once: true, capture: true });
+  }
+})();
+
+// ---------- Strip ----------
+const doc = () => (pipWindow ? pipWindow.document : document);
+function render() {
+  const strip = el("strip");
+  strip.querySelectorAll(".buddy").forEach(n => { if (!peers.has(n.dataset.id)) n.remove(); });
+  el("empty").style.display = peers.size ? "none" : "";
+  for (const [id, p] of peers) {
+    let el = strip.querySelector(`.buddy[data-id="${id}"]`);
+    if (!el) {
+      el = document.createElement("div"); el.className = "buddy"; el.dataset.id = id;
+      el.innerHTML = `<img alt="">`; el.onclick = () => showInfo(id);
+      strip.appendChild(el);
+    }
+    el.title = p.name;
+    const offline = p.presence === "offline" || Date.now() - p.lastSeen > 150000;
+    el.classList.toggle("offline", offline && !p.frame);
+    const img = el.querySelector("img");
+    if (p.frame) img.src = "data:image/png;base64," + p.frame;
+    img.alt = p.name;
+  }
+}
+setInterval(render, 30000);
+setInterval(() => { if (joined) sendState(); }, 60000);
+
+// Info box: name left, short status right; song and note underneath.
+function statusLabel(p) {
+  return { working: "Working", focus: "Focus", meeting: "In a meeting", away: "Away", offline: "Done for today" }[p.presence] || "Working";
+}
+function statusDetails(p) {
+  const out = [];
+  if (p.presence === "working" && p.track) out.push("🎧 " + p.track);
+  if (p.note) out.push(`“${p.note}”`);
+  return out.join("\n");
+}
+function showInfo(id) {
+  const p = peers.get(id); if (!p) return;
+  const acts = [];
+  if (p.presence === "working") acts.push(["Wave", () => wave(id)]);
+  acts.push(["Message", () => openComposer(id), true]);
+  showBubble(id, p.name, statusDetails(p), acts, 6000, null, statusLabel(p));
+}
+
+let bubbleTimer = null;
+function showBubble(id, title, text, actions, ms, onClick, trailing) {
+  const strip = el("strip");
+  strip.querySelectorAll(".bubble").forEach(b => b.remove());
+  clearTimeout(bubbleTimer);
+  const host = strip.querySelector(`.buddy[data-id="${id}"]`) || strip;
+  const b = document.createElement("div"); b.className = "bubble" + (onClick ? " msg" : "") + (trailing ? " info" : "");
+  if (onClick) b.title = "Click to reply";
+  b.innerHTML = `${trailing ? '<div class="head"><b></b><span></span></div>' : "<b></b>"}${text ? '<div class="text"></div>' : ""}${actions.length ? '<div class="acts"></div>' : ""}`;
+  b.querySelector("b").textContent = title;
+  if (trailing) b.querySelector(".head span").textContent = trailing;
+  if (text) b.querySelector(".text").textContent = text;
+  for (const [label, fn, primary] of actions) {
+    const btn = document.createElement("button"); btn.textContent = label; if (primary) btn.className = "primary";
+    btn.onclick = (e) => { e.stopPropagation(); b.remove(); fn && fn(); };
+    b.querySelector(".acts").appendChild(btn);
+  }
+  b.onclick = (e) => { e.stopPropagation(); b.remove(); onClick && onClick(); };
+  host.appendChild(b);
+  bubbleTimer = setTimeout(() => b.remove(), ms);
+  if (pipWindow) pipWindow.focus?.();
+}
+
+// ---------- Quick messages ----------
+function openComposer(toId) {
+  const strip = el("strip");
+  strip.querySelectorAll(".composer").forEach(c => c.remove());
+  const to = toId || (peers.size === 1 ? [...peers.keys()][0] : null);
+  const box = document.createElement("div"); box.className = "composer";
+  box.innerHTML = `<input type="text" maxlength="200">`;
+  const input = box.querySelector("input");
+  input.placeholder = to ? `Message ${peers.get(to)?.name || "teammate"}…` : "Message everyone…";
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && input.value.trim()) {
+      send("chat", { to: to || undefined, text: input.value.trim() });
+      const shown = to || [...peers.keys()][0];
+      box.remove();
+      const peer = peers.get(shown);
+      if (peer && (peer.presence === "focus" || peer.presence === "meeting"))
+        showBubble(shown, `Sent. ${peer.name} sees it after their ${peer.presence}.`, null, [], 4000);
+      else if (shown) showBubble(shown, "You: " + input.value.trim(), null, [], 3000);
+    } else if (e.key === "Escape") box.remove();
+    e.stopPropagation();
+  };
+  input.onblur = () => setTimeout(() => box.remove(), 150);
+  strip.appendChild(box);
+  input.focus();
+}
+// A click outside a bubble closes it (in the page and in the pop-out window).
+function outsideClick(e) {
+  if (!e.target.closest || !e.target.closest(".bubble")) el("strip").querySelectorAll(".bubble").forEach(x => x.remove());
+}
+document.addEventListener("pointerdown", outsideClick, true);
+
+function keyHandler(e) {
+  const typing = ["INPUT", "TEXTAREA"].includes(e.target.tagName);
+  if (e.key === "," && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); openComposer(null); }
+}
+document.addEventListener("keydown", keyHandler);
+
+// ---------- Pop-out window (Chrome/Edge Document Picture-in-Picture) ----------
+$("pop").onclick = async () => {
+  if (!("documentPictureInPicture" in window)) { alert("Pop-out needs Chrome or Edge (version 116 or newer)."); return; }
+  if (pipWindow) { pipWindow.close(); return; }
+  const host = el("stripHost");
+  pipWindow = await documentPictureInPicture.requestWindow({ width: 320, height: 200 });
+  [...document.styleSheets].forEach(ss => {
+    try { const s = document.createElement("style"); s.textContent = [...ss.cssRules].map(r => r.cssText).join("\n"); pipWindow.document.head.appendChild(s); } catch {}
+  });
+  pipWindow.document.body.classList.add("pip");
+  pipWindow.document.body.appendChild(host);
+  pipWindow.document.addEventListener("keydown", keyHandler);
+  pipWindow.document.addEventListener("pointerdown", outsideClick, true);
+  $("pop").textContent = "Close pop-out";
+  pipWindow.addEventListener("pagehide", () => {
+    document.querySelector(".card").prepend(host);
+    pipWindow = null; $("pop").textContent = "Pop out (stays on top)";
+  });
+};
+
+renderMe();
+render();
+connect();
+</script>
+</body>
+</html>

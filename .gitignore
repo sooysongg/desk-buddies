@@ -1,0 +1,11 @@
+# Built apps
+*.app/
+**/target/
+node_modules/
+dist/
+
+# Personal images and test output from the early probes
+MemojiProbe/captures/
+PlaygroundProbe/results*/
+
+.DS_Store
