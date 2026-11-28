@@ -4,7 +4,7 @@ import EventKit
 
 /// Watches this Mac for signals about my own status, without any special permissions:
 /// - idle time (seconds since the last keyboard/mouse input)
-/// - what Spotify or Apple Music is playing (they broadcast changes)
+/// - what Spotify is playing (it broadcasts changes); other players are never shared
 /// - the first activity of the day
 final class SelfMonitor {
     var awayAfter: TimeInterval = 300
@@ -21,7 +21,7 @@ final class SelfMonitor {
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.tick() }
 
         let center = DistributedNotificationCenter.default()
-        for name in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
+        for name in ["com.spotify.client.PlaybackStateChanged"] {
             observers.append(center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] note in
                 self?.handlePlayer(note.userInfo)
             })

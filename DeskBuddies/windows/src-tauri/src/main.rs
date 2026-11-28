@@ -33,7 +33,7 @@ fn idle_seconds() -> u64 {
     platform::idle_seconds()
 }
 
-/// "Title – Artist" of whatever is playing (Spotify, browser, Media Player…), or nothing.
+/// "Title – Artist" of what Spotify is playing, or nothing. Other players are never shared.
 #[tauri::command]
 async fn now_playing() -> Option<String> {
     platform::now_playing()
@@ -201,7 +201,10 @@ mod platform {
 
     pub fn now_playing() -> Option<String> {
         let manager = Manager::RequestAsync().ok()?.get().ok()?;
-        let session = manager.GetCurrentSession().ok()?;
+        // Only Spotify: look through the media sessions for Spotify's own.
+        let session = manager.GetSessions().ok()?.into_iter().find(|s| {
+            s.SourceAppUserModelId().map(|id| id.to_string().to_lowercase().contains("spotify")).unwrap_or(false)
+        })?;
         if session.GetPlaybackInfo().ok()?.PlaybackStatus().ok()? != Status::Playing {
             return None;
         }

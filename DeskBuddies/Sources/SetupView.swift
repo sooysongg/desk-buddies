@@ -73,7 +73,7 @@ struct SetupView: View {
                     Text("15 minutes").tag(15.0)
                 }
                 .frame(maxWidth: 360)
-                Toggle("Share the song I'm listening to", isOn: $state.profile.shareTrack)
+                Toggle("Share the song I'm listening to on Spotify", isOn: $state.profile.shareTrack)
                 Toggle("Show me as in a meeting during calendar events", isOn: Binding(
                     get: { state.profile.useCalendar }, set: { state.setUseCalendar($0) }))
                 Text("Messages that arrive during Focus or a meeting are shown when it ends.")
