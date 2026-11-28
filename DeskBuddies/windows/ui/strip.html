@@ -60,7 +60,7 @@
 <body>
 <div id="wrap">
   <div id="slot"></div>
-  <div class="strip" id="strip" data-tauri-drag-region><span class="hint" id="hint" data-tauri-drag-region>Connecting…</span></div>
+  <div class="strip" id="strip"><span class="hint" id="hint">Connecting…</span></div>
 </div>
 <script src="vendor/supabase.min.js"></script>
 <script src="config.js"></script>
@@ -103,6 +103,23 @@ async function doFit() {
   await invoke("set_bounds", { x: anchor.right - pw, y: anchor.bottom - ph, width: pw, height: ph });
 }
 new ResizeObserver(fit).observe($("wrap"));
+
+// Drag the strip from anywhere, avatars included: a press that moves more than a
+// few pixels moves the window; a press that doesn't is an ordinary click.
+let press = null, justDragged = false;
+$("strip").addEventListener("pointerdown", (e) => { if (e.button === 0) press = { x: e.screenX, y: e.screenY }; });
+window.addEventListener("pointerup", () => { press = null; });
+window.addEventListener("pointermove", (e) => {
+  if (!press || !(e.buttons & 1)) return;
+  if (Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) {
+    press = null;
+    justDragged = true;
+    setTimeout(() => { justDragged = false; }, 400);
+    win.startDragging();
+  }
+});
+// Swallow the click that ends a drag.
+$("strip").addEventListener("click", (e) => { if (justDragged) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 // ---------- Connection (private room through an invite) ----------
 function setConn(text, ok) {

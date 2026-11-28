@@ -1,6 +1,6 @@
 [package]
 name = "desk-buddies"
-version = "0.1.4"
+version = "0.1.5"
 description = "Desk Buddies for Windows"
 edition = "2021"
 
