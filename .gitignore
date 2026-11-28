@@ -9,3 +9,7 @@ MemojiProbe/captures/
 PlaygroundProbe/results*/
 
 .DS_Store
+
+# Windows app: generated files
+DeskBuddies/windows/ui/vendor/
+DeskBuddies/windows/src-tauri/gen/

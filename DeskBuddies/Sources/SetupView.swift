@@ -223,7 +223,8 @@ private struct ConnectionSection: View {
                     Image(systemName: "lock.fill").foregroundStyle(.secondary)
                     Text("Private room").font(.callout)
                     Spacer()
-                    Button("Copy invite code for a Mac teammate", action: copyInvite).disabled(busy)
+                    Button("Copy invite code", action: copyInvite)
+                        .help("For a teammate using the Mac or Windows app").disabled(busy)
                     Button("Leave room", role: .destructive) {
                         state.profile.connection = nil
                         state.reconnect()

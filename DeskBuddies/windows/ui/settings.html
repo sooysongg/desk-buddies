@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk Buddies</title>
+<style>
+  :root { --bg: #f3f3f3; --card: #ffffff; --text: #1b1b1b; --muted: #616161; --line: #e0e0e0; --accent: #0a84ff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #202020; --card: #2b2b2b; --text: #f3f3f3; --muted: #a8a8a8; --line: #3a3a3a; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+  main { padding: 20px; display: grid; gap: 14px; }
+  h1 { font-size: 20px; margin: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
+  .card h2 { font-size: 14px; margin: 0; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  input[type=text] { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; flex: 1; min-width: 0; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button.on, button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .drop { width: 96px; height: 96px; border: 1.5px dashed var(--line); border-radius: 10px; display: grid; place-items: center;
+          text-align: center; font-size: 11px; color: var(--muted); cursor: pointer; overflow: hidden; flex: none; }
+  .drop img { width: 100%; height: 100%; object-fit: contain; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #999; display: inline-block; }
+  .dot.ok { background: #34c759; }
+  label.toggle { display: flex; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Desk Buddies</h1>
+
+  <div class="card">
+    <h2>Room</h2>
+    <div class="muted"><span class="dot" id="dot"></span> <span id="conn">…</span></div>
+    <div class="row">
+      <input type="text" id="invite" placeholder="Invite code from your teammate">
+      <button class="primary" id="join">Join</button>
+    </div>
+    <div class="muted">Ask your teammate on a Mac for an invite code (Desk Buddies setup → Connection → Copy invite code). Each code works once.</div>
+  </div>
+
+  <div class="card">
+    <h2>You</h2>
+    <div class="row" style="align-items:flex-start">
+      <label class="drop" id="drop" title="Click to choose, or paste/drop an image">
+        <span>Your Memoji<br>click, paste or drop</span>
+        <input type="file" id="file" accept="image/*" hidden>
+      </label>
+      <div style="flex:1; display:grid; gap:8px">
+        <input type="text" id="name" placeholder="Your name">
+        <div class="row" id="statusRow">
+          <button data-p="working">Working</button>
+          <button data-p="focus">Focus</button>
+          <button data-p="offline">Done for today</button>
+        </div>
+        <input type="text" id="note" placeholder="A note teammates see when they click you">
+      </div>
+    </div>
+    <div class="muted">Tip: a "behind the computer" Memoji sticker from an iPhone looks best. Save it as an image and drop it in the box.</div>
+  </div>
+
+  <div class="card">
+    <h2>Options</h2>
+    <label class="toggle"><input type="checkbox" id="shareTrack"> Share the song I'm listening to</label>
+    <label class="toggle"><input type="checkbox" id="autostart"> Start Desk Buddies with Windows</label>
+    <div class="muted">You show as away after 5 minutes without using the computer. Press Alt + , anywhere to send a quick message.</div>
+  </div>
+</main>
+<script src="config.js"></script>
+<script src="shared.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const changed = () => T.event.emit("config-changed");
+
+function showConn(text) {
+  $("conn").textContent = text || "Not connected";
+  $("dot").classList.toggle("ok", text === "Connected");
+}
+showConn(store.get("connStatus", ""));
+T.event.listen("conn-status", (e) => showConn(e.payload));
+
+// Room
+$("invite").value = store.get("invite", "");
+$("join").onclick = () => {
+  const code = $("invite").value.trim();
+  if (!code) return;
+  store.set("invite", code);
+  showConn("Joining…");
+  changed();
+};
+
+// Me
+$("name").value = store.get("name", "");
+$("note").value = store.get("note", "");
+$("name").onchange = () => { store.set("name", $("name").value.trim()); changed(); };
+$("note").onchange = () => { store.set("note", $("note").value.trim()); changed(); };
+
+function renderAvatar() {
+  const a = store.get("avatar", null);
+  if (a) $("drop").querySelector("span").innerHTML = `<img alt="" src="data:image/png;base64,${a}">`;
+}
+async function useImage(file) {
+  try { store.set("avatar", await imageToBase64(file)); renderAvatar(); changed(); } catch {}
+}
+$("file").onchange = (e) => useImage(e.target.files[0]);
+$("drop").ondragover = (e) => e.preventDefault();
+$("drop").ondrop = (e) => { e.preventDefault(); useImage(e.dataTransfer.files[0]); };
+document.addEventListener("paste", (e) => {
+  const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"));
+  if (item) useImage(item.getAsFile());
+});
+renderAvatar();
+
+function renderStatus() {
+  const current = store.get("doneDay", "") === today() ? "offline" : (store.get("presence", "working"));
+  document.querySelectorAll("#statusRow button").forEach(b => b.classList.toggle("on", b.dataset.p === current));
+}
+document.querySelectorAll("#statusRow button").forEach(b => b.onclick = () => {
+  store.set("presence", b.dataset.p);
+  T.event.emit("set-presence", b.dataset.p);
+  renderStatus();
+});
+renderStatus();
+
+// Options
+$("shareTrack").checked = store.get("shareTrack", "1") === "1";
+$("shareTrack").onchange = () => { store.set("shareTrack", $("shareTrack").checked ? "1" : "0"); changed(); };
+invoke("plugin:autostart|is_enabled").then(on => $("autostart").checked = !!on).catch(() => {});
+$("autostart").onchange = () => invoke($("autostart").checked ? "plugin:autostart|enable" : "plugin:autostart|disable").catch(() => {});
+</script>
+</body>
+</html>

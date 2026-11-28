@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk Buddies</title>
+<style>
+  :root { --glass: rgba(255,255,255,0.66); --bubble: rgba(32,32,34,0.95); --text: #1d1d1f; --accent: #0a84ff; }
+  @media (prefers-color-scheme: dark) { :root { --glass: rgba(58,58,62,0.62); --text: #f5f5f7; } }
+  html, body { margin: 0; background: transparent; overflow: hidden; user-select: none;
+               font: 12px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: var(--text); }
+  /* The window is exactly as big as #wrap; it grows upward when a bubble shows. */
+  #wrap { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; }
+  .strip { display: flex; gap: 8px; align-items: flex-end; padding: 6px 12px; border-radius: 20px; min-height: 60px;
+           background: var(--glass); backdrop-filter: blur(24px) saturate(1.6);
+           box-shadow: 0 0 0 0.5px rgba(0,0,0,0.14), 0 6px 18px rgba(0,0,0,0.16); }
+  .buddy { width: 60px; height: 70px; display: flex; align-items: flex-end; justify-content: center; cursor: pointer; }
+  .buddy img { width: 60px; height: 70px; object-fit: contain; object-position: bottom; pointer-events: none; }
+  .buddy .initials { width: 44px; height: 44px; border-radius: 50%; margin-bottom: 14px; display: grid; place-items: center;
+                     background: linear-gradient(#d6d6d6, #a9a9a9); color: #fff; font-weight: 600; font-size: 15px; }
+  .buddy.offline { opacity: 0.55; }
+  .hint { align-self: center; padding: 0 6px; font-size: 12px; opacity: 0.75; max-width: 220px; }
+  .bubble { max-width: 220px; width: max-content; background: var(--bubble); color: #fff; border-radius: 10px;
+            padding: 8px 12px; text-align: center; position: relative; }
+  .bubble::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -7px;
+                   border: 7px solid transparent; border-top-color: var(--bubble); }
+  .bubble b { display: block; font-size: 12px; }
+  .bubble .text { color: rgba(255,255,255,0.8); white-space: pre-wrap; margin-top: 2px; }
+  .bubble.msg { cursor: pointer; } .bubble.msg b { font-weight: 400; }
+  .bubble.info { text-align: left; }
+  .bubble.info .head { display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }
+  .bubble.info .head span { color: rgba(255,255,255,0.7); font-size: 11px; white-space: nowrap; }
+  .acts { display: flex; gap: 6px; margin-top: 8px; justify-content: center; }
+  .bubble.info .acts { justify-content: flex-start; }
+  .acts button { border: 0; border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 11px; cursor: pointer;
+                 background: rgba(255,255,255,0.16); color: #fff; }
+  .acts button.primary { background: var(--accent); }
+  .composer input { width: 240px; box-sizing: border-box; font: inherit; font-size: 13px; padding: 8px 12px; border-radius: 12px;
+                    border: 0; outline: none; background: var(--glass); color: var(--text); backdrop-filter: blur(24px);
+                    box-shadow: 0 0 0 0.5px rgba(0,0,0,0.14), 0 6px 18px rgba(0,0,0,0.16); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="slot"></div>
+  <div class="strip" id="strip" data-tauri-drag-region><span class="hint" id="hint" data-tauri-drag-region>Connecting…</span></div>
+</div>
+<script src="vendor/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="shared.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const win = T.window.getCurrentWindow();
+const me = {
+  id: store.get("id", null) || (() => { const id = crypto.randomUUID(); store.set("id", id); return id; })(),
+  name: store.get("name", ""),
+  presence: store.get("doneDay", "") === today() ? "offline" : store.get("presence", "working"),
+  note: store.get("note", ""),
+  avatar: store.get("avatar", null),
+  idle: false,
+  track: null,
+};
+const peers = new Map(); // id -> { name, presence, note, track, frame, avatar, lastSeen }
+let channel = null, joined = false;
+
+// ---------- Window size: hug the content, keep the bottom-right corner in place ----------
+let fitting = null;
+async function fit() {
+  const r = $("wrap").getBoundingClientRect();
+  const w = Math.ceil(r.width), h = Math.ceil(r.height);
+  const scale = await win.scaleFactor();
+  const pos = await win.outerPosition(), size = await win.outerSize();
+  const right = pos.x + size.width, bottom = pos.y + size.height;
+  const pw = Math.round(w * scale), ph = Math.round(h * scale);
+  if (pw === size.width && ph === size.height) return;
+  await win.setSize(new T.dpi.PhysicalSize(pw, ph));
+  await win.setPosition(new T.dpi.PhysicalPosition(right - pw, bottom - ph));
+}
+new ResizeObserver(() => { clearTimeout(fitting); fitting = setTimeout(fit, 30); }).observe($("wrap"));
+
+// ---------- Connection (private room through an invite) ----------
+function setConn(text, ok) {
+  store.set("connStatus", text);
+  T.event.emit("conn-status", text);
+  if (!ok) { $("hint").textContent = text; $("hint").style.display = ""; }
+}
+
+async function connect() {
+  const { url, key } = window.DB_CONFIG;
+  const invite = store.get("invite", "");
+  if (!invite) {
+    setConn("Not in a room yet. Open Settings from the tray icon and paste an invite code.", false);
+    invoke("open_settings");
+    return;
+  }
+  const client = supabase.createClient(url, key);
+  setConn("Signing in…", false);
+  let { data: { session } } = await client.auth.getSession();
+  if (!session) {
+    const { data, error } = await client.auth.signInAnonymously();
+    if (error) { setConn("Couldn't sign in: " + error.message, false); return; }
+    session = data.session;
+  }
+  let room = store.get("room:" + invite, null);
+  if (!room) {
+    const { data, error } = await client.rpc("redeem_invite", { c: invite });
+    if (error) { setConn("That invite can't be used (" + error.message + "). Ask for a new code.", false); return; }
+    room = data;
+    store.set("room:" + invite, room);
+  }
+  await client.realtime.setAuth(session.access_token);
+  client.auth.onAuthStateChange((_e, s) => { if (s) client.realtime.setAuth(s.access_token); });
+  channel = client.channel(room, { config: { private: true, broadcast: { self: false } } });
+  channel.on("broadcast", { event: "msg" }, ({ payload }) => receive(payload));
+  channel.subscribe((status, err) => {
+    if (status === "SUBSCRIBED") {
+      joined = true; setConn("Connected", true); render();
+      send("hello"); sendState(); sendAvatar();
+      if (store.get("startedDay", "") !== today() && me.presence !== "offline") { store.set("startedDay", today()); send("started"); }
+    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      joined = false;
+      setConn(/unauthorized|permission/i.test(String(err?.message || "")) ? "Not allowed into this room. Ask for a new invite." : "Connection problem, retrying…", false);
+    } else if (status === "CLOSED") { joined = false; setConn("Disconnected", false); }
+  });
+}
+
+function send(kind, extra = {}) {
+  if (!channel) return;
+  channel.send({ type: "broadcast", event: "msg",
+    payload: { v: 1, kind, from: me.id, name: me.name || "Teammate", platform: "windows", ...extra } });
+}
+function effective() { return me.presence === "offline" ? "offline" : (me.idle ? "away" : me.presence); }
+function sendState() {
+  const shareTrack = store.get("shareTrack", "1") === "1";
+  send("state", { presence: effective(), note: me.note, track: shareTrack ? me.track : null });
+}
+function sendAvatar() { if (me.avatar) send("avatar", { image: me.avatar }); }
+
+// ---------- Incoming ----------
+const held = []; // messages during Focus, shown when it ends
+const quiet = () => effective() === "focus";
+
+function receive(m) {
+  if (!m || m.from === me.id) return;
+  const p = peers.get(m.from) || { name: "Teammate", presence: "working", note: "", frame: null, avatar: null, lastSeen: 0 };
+  p.name = m.name || p.name; p.lastSeen = Date.now();
+  peers.set(m.from, p);
+  switch (m.kind) {
+    case "hello": sendState(); sendAvatar(); break;
+    case "state":
+      p.presence = ["working", "focus", "meeting", "away", "offline"].includes(m.presence) ? m.presence : "working";
+      p.note = m.note || ""; p.track = m.track || null; break;
+    case "frame": p.frame = m.image; break;
+    case "avatar": p.avatar = m.image; break;
+    case "started": if (!quiet()) showBubble(m.from, `${p.name} just started working`, null, [["Wave back", () => wave(m.from), true]], 10000); break;
+    case "wave": if (m.to === me.id && !quiet()) showBubble(m.from, `${p.name} waved at you 👋`, null, [], 5000); break;
+    case "chat":
+      if (!m.to || m.to === me.id) {
+        if (quiet()) held.push({ id: m.from, text: m.text });
+        else showBubble(m.from, m.text, null, [], 15000, () => openComposer(m.from));
+      }
+      break;
+  }
+  render();
+}
+
+function showHeld() {
+  if (quiet() || !held.length) return;
+  const by = new Map();
+  for (const h of held.splice(0)) by.set(h.id, [...(by.get(h.id) || []), h.text]);
+  [...by].forEach(([id, texts], i) => setTimeout(() => showBubble(id, texts.join("\n"), null, [], 15000, () => openComposer(id)), 500 + i * 8000));
+}
+
+function wave(id) { send("wave", { to: id }); }
+
+// ---------- My status ----------
+function choose(p) {
+  store.set("doneDay", p === "offline" ? today() : "");
+  store.set("presence", p);
+  me.presence = p;
+  sendState(); showHeld();
+}
+T.event.listen("set-presence", (e) => choose(e.payload));
+T.event.listen("config-changed", () => location.reload());
+T.event.listen("compose", () => openComposer(null));
+
+// Away after 5 minutes without keyboard or mouse; music from Windows' media controls.
+setInterval(async () => {
+  const idle = (await invoke("idle_seconds")) >= 300;
+  if (idle !== me.idle) { me.idle = idle; sendState(); }
+  const track = await invoke("now_playing");
+  if ((track || null) !== me.track) { me.track = track || null; sendState(); }
+}, 5000);
+setInterval(() => { if (joined) sendState(); }, 60000);
+
+// ---------- Strip ----------
+function render() {
+  const strip = $("strip");
+  $("hint").style.display = peers.size ? "none" : "";
+  if (joined && !peers.size) $("hint").textContent = "Waiting for teammates…";
+  for (const [id, p] of peers) {
+    let el = strip.querySelector(`.buddy[data-id="${id}"]`);
+    if (!el) {
+      el = document.createElement("div"); el.className = "buddy"; el.dataset.id = id;
+      el.onclick = () => showInfo(id);
+      strip.appendChild(el);
+    }
+    el.title = p.name;
+    const offline = p.presence === "offline" || Date.now() - p.lastSeen > 150000;
+    el.classList.toggle("offline", offline && !p.frame);
+    const pic = p.frame || p.avatar;
+    if (pic) {
+      let img = el.querySelector("img");
+      if (!img) { el.innerHTML = "<img alt=''>"; img = el.querySelector("img"); }
+      img.src = "data:image/png;base64," + pic;
+    } else if (!el.querySelector(".initials")) {
+      el.innerHTML = `<div class="initials"></div>`;
+      el.querySelector(".initials").textContent = p.name.split(" ").map(s => s[0]).join("").slice(0, 2).toUpperCase();
+    }
+  }
+}
+setInterval(render, 30000);
+
+function statusLabel(p) {
+  return { working: "Working", focus: "Focus", meeting: "In a meeting", away: "Away", offline: "Done for today" }[p.presence] || "Working";
+}
+function statusDetails(p) {
+  const out = [];
+  if (p.presence === "working" && p.track) out.push("🎧 " + p.track);
+  if (p.note) out.push(`“${p.note}”`);
+  return out.join("\n");
+}
+function showInfo(id) {
+  const p = peers.get(id); if (!p) return;
+  const acts = [];
+  if (p.presence === "working") acts.push(["Wave", () => wave(id)]);
+  acts.push(["Message", () => openComposer(id), true]);
+  showBubble(id, p.name, statusDetails(p), acts, 6000, null, statusLabel(p));
+}
+
+let bubbleTimer = null;
+function clearSlot() { clearTimeout(bubbleTimer); $("slot").innerHTML = ""; }
+function showBubble(id, title, text, actions, ms, onClick, trailing) {
+  clearSlot();
+  const b = document.createElement("div");
+  b.className = "bubble" + (onClick ? " msg" : "") + (trailing ? " info" : "");
+  b.innerHTML = `${trailing ? '<div class="head"><b></b><span></span></div>' : "<b></b>"}${text ? '<div class="text"></div>' : ""}${actions.length ? '<div class="acts"></div>' : ""}`;
+  b.querySelector("b").textContent = title;
+  if (trailing) b.querySelector(".head span").textContent = trailing;
+  if (text) b.querySelector(".text").textContent = text;
+  for (const [label, fn, primary] of actions) {
+    const btn = document.createElement("button"); btn.textContent = label; if (primary) btn.className = "primary";
+    btn.onclick = (e) => { e.stopPropagation(); clearSlot(); fn && fn(); };
+    b.querySelector(".acts").appendChild(btn);
+  }
+  b.onclick = () => { clearSlot(); onClick && onClick(); };
+  $("slot").appendChild(b);
+  bubbleTimer = setTimeout(clearSlot, ms);
+}
+// Clicking anywhere else (another app) closes bubbles.
+window.addEventListener("blur", () => { if (!$("slot").querySelector(".composer")) clearSlot(); });
+
+// ---------- Quick messages ----------
+function openComposer(toId) {
+  clearSlot();
+  const to = toId || (peers.size === 1 ? [...peers.keys()][0] : null);
+  const box = document.createElement("div"); box.className = "composer";
+  box.innerHTML = `<input type="text" maxlength="200">`;
+  const input = box.querySelector("input");
+  input.placeholder = to ? `Message ${peers.get(to)?.name || "teammate"}…` : "Message everyone…";
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && input.value.trim()) {
+      const text = input.value.trim();
+      send("chat", { to: to || undefined, text });
+      clearSlot();
+      const shown = to || [...peers.keys()][0];
+      const peer = peers.get(shown);
+      if (peer && (peer.presence === "focus" || peer.presence === "meeting"))
+        showBubble(shown, `Sent. ${peer.name} sees it after their ${peer.presence}.`, null, [], 4000);
+      else if (shown) showBubble(shown, "You: " + text, null, [], 3000);
+    } else if (e.key === "Escape") clearSlot();
+  };
+  input.onblur = () => setTimeout(() => { if (box.isConnected) clearSlot(); }, 150);
+  $("slot").appendChild(box);
+  win.setFocus().then(() => input.focus());
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "," && e.target.tagName !== "INPUT" && !e.ctrlKey && !e.altKey) { e.preventDefault(); openComposer(null); }
+});
+
+// Start with Windows, once by default (can be turned off in Settings).
+if (!store.get("autostartSet", "")) {
+  invoke("plugin:autostart|enable").catch(() => {});
+  store.set("autostartSet", "1");
+}
+
+connect();
+</script>
+</body>
+</html>

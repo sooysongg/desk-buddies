@@ -1,0 +1,16 @@
+{
+  "name": "desk-buddies-windows",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "tauri": "tauri",
+    "build": "npm run vendor && tauri build"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.45.4"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
