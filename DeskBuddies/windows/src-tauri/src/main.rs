@@ -7,6 +7,25 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_updater::UpdaterExt;
+
+/// Checks for a new version at start and every 6 hours. Updates are signed with
+/// the project's key, downloaded from the public updates repo and installed
+/// quietly; the app restarts on the new version.
+fn keep_updated(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if let Ok(updater) = app.updater() {
+                if let Ok(Some(update)) = updater.check().await {
+                    if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
+                        app.restart();
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(6 * 60 * 60)).await;
+        }
+    });
+}
 
 /// Seconds since the last keyboard or mouse input (no permissions needed).
 #[tauri::command]
@@ -87,6 +106,7 @@ fn place_strip(app: &AppHandle) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -152,6 +172,7 @@ fn main() {
             tray.build(app)?;
 
             place_strip(app.handle());
+            keep_updated(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

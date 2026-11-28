@@ -49,8 +49,11 @@
   .bubble.info .head span { color: rgba(255,255,255,0.7); font-size: 11px; white-space: nowrap; }
   .acts { display: flex; gap: 6px; margin-top: 8px; justify-content: center; }
   .bubble.info .acts { justify-content: flex-start; }
-  .history { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.14);
+  .history { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.14);
              display: grid; gap: 3px; max-height: 132px; overflow-y: auto; }
+  .history[hidden] { display: none; }
+  .showHistory { margin-top: 6px; border: 0; background: none; padding: 0; font: inherit; font-size: 11px;
+                 color: rgba(255,255,255,0.6); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   .history .line { display: flex; gap: 8px; align-items: baseline; }
   .history .line time { color: rgba(255,255,255,0.45); font-size: 10px; flex: none; }
   .history .line span { white-space: pre-wrap; }
@@ -310,15 +313,21 @@ function showInfo(id) {
   const p = peers.get(id); if (!p) return;
   const acts = [];
   if (p.presence === "working") acts.push(["Wave", () => wave(id)]);
-  acts.push(["Message", () => openComposer(id), true]);
   const lines = history(id);
-  showBubble(id, p.name, statusDetails(p), acts, lines.length ? 15000 : 6000, null, statusLabel(p), lines);
+  // Clicking someone goes straight to typing; their status and today's
+  // conversation show above the message box.
+  openComposer(id);
+  showBubble(id, p.name, statusDetails(p), acts, lines.length ? 15000 : 8000, null, statusLabel(p), lines);
 }
 
 let bubbleTimer = null;
+// The slot above the strip holds at most one bubble and, while typing, the message box.
+// Bubbles never remove the message box, so a draft is never lost.
+const composerOpen = () => !!$("slot").querySelector(".composer");
+function clearBubbles() { clearTimeout(bubbleTimer); $("slot").querySelectorAll(".bubble").forEach(b => b.remove()); }
 function clearSlot() { clearTimeout(bubbleTimer); $("slot").innerHTML = ""; }
 function showBubble(id, title, text, actions, ms, onClick, trailing, lines) {
-  clearSlot();
+  clearBubbles();
   const b = document.createElement("div");
   b.className = "bubble" + (onClick ? " msg" : "") + (trailing ? " info" : "");
   b.innerHTML = `${trailing ? '<div class="head"><b></b><span></span></div>' : "<b></b>"}${text ? '<div class="text"></div>' : ""}${actions.length ? '<div class="acts"></div>' : ""}`;
@@ -333,20 +342,34 @@ function showBubble(id, title, text, actions, ms, onClick, trailing, lines) {
       const span = document.createElement("span"); span.textContent = (l.mine ? "You: " : "") + l.text;
       row.append(time, span); h.appendChild(row);
     }
+    // Hidden until asked for, so a click doesn't always show old messages.
+    h.hidden = true;
+    const toggle = document.createElement("button");
+    toggle.className = "showHistory";
+    toggle.textContent = `Today's messages (${lines.length})`;
+    toggle.onclick = (e) => {
+      e.stopPropagation();
+      h.hidden = !h.hidden;
+      toggle.textContent = h.hidden ? `Today's messages (${lines.length})` : "Hide messages";
+      b.style.width = h.hidden ? "" : "220px";
+      clearTimeout(bubbleTimer); bubbleTimer = setTimeout(clearBubbles, 20000);
+      if (!h.hidden) h.scrollTo(0, 1e6);
+      pointAt(b, id);
+      $("slot").querySelector(".composer input")?.focus();
+    };
     const acts = b.querySelector(".acts");
-    acts ? b.insertBefore(h, acts) : b.appendChild(h);
-    b.style.width = "220px";
+    acts ? (b.insertBefore(toggle, acts), b.insertBefore(h, acts)) : (b.appendChild(toggle), b.appendChild(h));
   }
   for (const [label, fn, primary] of actions) {
     const btn = document.createElement("button"); btn.textContent = label; if (primary) btn.className = "primary";
-    btn.onclick = (e) => { e.stopPropagation(); clearSlot(); fn && fn(); };
+    btn.onclick = (e) => { e.stopPropagation(); clearBubbles(); fn && fn(); };
     b.querySelector(".acts").appendChild(btn);
   }
-  b.onclick = () => { clearSlot(); onClick && onClick(); };
-  $("slot").appendChild(b);
+  b.onclick = () => { clearBubbles(); onClick && onClick(); };
+  const composer = $("slot").querySelector(".composer");
+  composer ? $("slot").insertBefore(b, composer) : $("slot").appendChild(b);
   pointAt(b, id);
-  b.querySelector(".history")?.scrollTo(0, 1e6);
-  bubbleTimer = setTimeout(clearSlot, ms);
+  bubbleTimer = setTimeout(clearBubbles, ms);
 }
 // Put the bubble above the person it is about, with the arrow pointing at them.
 function pointAt(b, id) {
@@ -361,32 +384,39 @@ function pointAt(b, id) {
 }
 
 // Clicking anywhere else (another app) closes bubbles.
-window.addEventListener("blur", () => { if (!$("slot").querySelector(".composer")) clearSlot(); });
+window.addEventListener("blur", clearBubbles);
 
 // ---------- Quick messages ----------
 function openComposer(toId) {
-  clearSlot();
   const to = toId || (peers.size === 1 ? [...peers.keys()][0] : null);
+  // Already typing: keep the text, just point the box at the new person.
+  const existing = $("slot").querySelector(".composer");
+  const draft = existing ? existing.querySelector("input").value : "";
+  if (existing) existing.remove();
+  clearBubbles();
   const box = document.createElement("div"); box.className = "composer";
   box.innerHTML = `<input type="text" maxlength="200">`;
   const input = box.querySelector("input");
+  input.value = draft;
   input.placeholder = to ? `Message ${peers.get(to)?.name || "teammate"}…` : "Message everyone…";
+  const close = () => box.remove();
   input.onkeydown = (e) => {
     if (e.key === "Enter" && input.value.trim()) {
       const text = input.value.trim();
       send("chat", { to: to || undefined, text });
       for (const id of (to ? [to] : [...peers.keys()])) remember(id, true, text);
-      clearSlot();
+      close();
       const shown = to || [...peers.keys()][0];
       const peer = peers.get(shown);
       if (peer && (peer.presence === "focus" || peer.presence === "meeting"))
         showBubble(shown, `Sent. ${peer.name} sees it after their ${peer.presence}.`, null, [], 4000);
       else if (shown) showBubble(shown, "You: " + text, null, [], 3000);
-    } else if (e.key === "Escape") clearSlot();
+    } else if (e.key === "Escape") close();
   };
-  input.onblur = () => setTimeout(() => { if (box.isConnected) clearSlot(); }, 150);
+  // Leaving the box only closes it when nothing has been typed.
+  input.onblur = () => setTimeout(() => { if (box.isConnected && !input.value.trim()) close(); }, 150);
   $("slot").appendChild(box);
-  win.setFocus().then(() => input.focus());
+  win.setFocus().then(() => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); });
 }
 document.addEventListener("keydown", (e) => {
   if (e.key === "," && e.target.tagName !== "INPUT" && !e.ctrlKey && !e.altKey) { e.preventDefault(); openComposer(null); }

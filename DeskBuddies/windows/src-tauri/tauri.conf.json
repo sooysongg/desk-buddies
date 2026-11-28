@@ -44,6 +44,18 @@
       "nsis": {
         "installMode": "currentUser"
       }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk4QkYwNTgwNTUxMzk1QjgKUldTNGxSTlZnQVcvbVBwSytvbWpZdm16ME91azZPMVFnLy9ENXlIQkVYSjFvbGhkd0hOMisrNDkK",
+      "endpoints": [
+        "https://github.com/sooysongg/desk-buddies-updates/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

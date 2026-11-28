@@ -531,7 +531,8 @@ final class AppState: ObservableObject {
         if m.presence == .working {
             actions.append(BubbleAction(title: "Wave", primary: false) { [weak self] in self?.wave(at: m) })
         }
-        actions.append(BubbleAction(title: "Message", primary: true) { [weak self] in self?.openComposer(m) })
+        // Clicking someone goes straight to typing; status and today's conversation show above.
+        openComposer(m)
         let title = m.city.isEmpty ? m.name : "\(m.name) · \(m.city)"
         let lines = history(with: m.id)
         bubble = Bubble(memberId: m.id, title: title, subtitle: m.statusDetails(shareTrack: true),

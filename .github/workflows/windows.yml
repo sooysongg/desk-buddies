@@ -1,10 +1,15 @@
 name: Windows app
 
+# Builds only when started by hand (Actions → Windows app → Run workflow), so a
+# batch of changes becomes one build. Tick "publish" to send it to everyone as
+# an automatic update.
 on:
-  push:
-    branches: [main, feature/windows-app]
-    paths: ["DeskBuddies/windows/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish as an automatic update"
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -12,6 +17,7 @@ jobs:
     defaults:
       run:
         working-directory: DeskBuddies/windows
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
@@ -28,10 +34,38 @@ jobs:
           workspaces: DeskBuddies/windows/src-tauri -> target
 
       - run: npm ci
-      - run: npm run build
+
+      - name: Build and sign
+        run: npm run build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
 
       - uses: actions/upload-artifact@v4
         with:
           name: Desk-Buddies-Windows-installer
           path: DeskBuddies/windows/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+      - name: Publish update
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cd src-tauri/target/release/bundle/nsis
+          EXE=$(ls *-setup.exe | head -1)
+          NAME="DeskBuddies_${VERSION}_x64-setup.exe"
+          cp "$EXE" "$NAME"
+          URL="https://github.com/sooysongg/desk-buddies-updates/releases/download/v${VERSION}/${NAME}"
+          node -e '
+            const fs = require("fs");
+            const [version, sig, url] = process.argv.slice(1);
+            fs.writeFileSync("latest.json", JSON.stringify({
+              version, notes: "Desk Buddies " + version, pub_date: new Date().toISOString(),
+              platforms: { "windows-x86_64": { signature: fs.readFileSync(sig, "utf8").trim(), url } },
+            }, null, 2));
+          ' "$VERSION" "$EXE.sig" "$URL"
+          gh release create "v${VERSION}" "$NAME" latest.json \
+            --repo sooysongg/desk-buddies-updates \
+            --title "Desk Buddies ${VERSION}" --notes "Automatic update for Desk Buddies on Windows."

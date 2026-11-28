@@ -64,6 +64,9 @@ struct StripView: View {
 struct BubbleView: View {
     let bubble: Bubble
     let dismiss: () -> Void
+    /// Called when the box changes height (history opened/closed).
+    var resized: () -> Void = {}
+    @State private var showHistory = false
 
     /// Width that hugs the text (and buttons), wrapping only past 240 pt.
     static func width(for b: Bubble) -> CGFloat {
@@ -101,6 +104,17 @@ struct BubbleView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !bubble.history.isEmpty {
+                    // Hidden until asked for, so a click doesn't always show old messages.
+                    Button(showHistory ? "Hide messages" : "Today's messages (\(bubble.history.count))") {
+                        showHistory.toggle()
+                        DispatchQueue.main.async { resized() }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .underline()
+                    .foregroundStyle(.white.opacity(0.6))
+                }
+                if !bubble.history.isEmpty && showHistory {
                     Divider().overlay(Color.white.opacity(0.15))
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(bubble.history.enumerated()), id: \.offset) { _, line in
@@ -187,6 +201,8 @@ final class StripController {
     private var dragStartMouse: NSPoint?
     private var justDragged = false
     private var bubblePanel: NSPanel?
+    /// The message box's frame while it's open, so bubbles go above it instead of on top.
+    var composerFrame: () -> NSRect? = { nil }
     private var clickMonitors: [Any] = []
     private var bubbleToken = 0
     private var bag = Set<AnyCancellable>()
@@ -277,7 +293,8 @@ final class StripController {
 
     private func show(_ bubble: Bubble) {
         hideBubble()
-        let view = BubbleView(bubble: bubble) { [weak self] in self?.state.bubble = nil }
+        var view = BubbleView(bubble: bubble) { [weak self] in self?.state.bubble = nil }
+        view.resized = { [weak self] in self?.refitBubble() }
         let host = NSHostingView(rootView: view)
         let size = host.fittingSize
         let p = makePanel(size: size)
@@ -293,7 +310,8 @@ final class StripController {
             anchorX = strip.midX
         }
         // Arrow tip just above the strip, never over the avatars.
-        var origin = NSPoint(x: anchorX - size.width / 2, y: strip.maxY - 2)
+        let base = composerFrame().map { $0.maxY - 4 } ?? strip.maxY - 2
+        var origin = NSPoint(x: anchorX - size.width / 2, y: base)
         if let screen = panel.screen ?? NSScreen.main {
             origin.x = min(max(origin.x, screen.frame.minX + 6), screen.frame.maxX - size.width - 6)
         }
@@ -322,6 +340,20 @@ final class StripController {
             if let self, event.window !== self.bubblePanel { self.state.bubble = nil }
             return event
         }) { clickMonitors.append(local) }
+    }
+
+    /// Grows or shrinks the bubble upward when its history is opened or closed.
+    private func refitBubble() {
+        guard let p = bubblePanel, let host = p.contentView else { return }
+        let size = host.fittingSize
+        p.setFrame(NSRect(origin: p.frame.origin, size: size), display: true)
+        // Give the reader time once they open it.
+        bubbleToken += 1
+        let token = bubbleToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            guard let self, self.bubbleToken == token else { return }
+            self.state.bubble = nil
+        }
     }
 
     private func hideBubble() {

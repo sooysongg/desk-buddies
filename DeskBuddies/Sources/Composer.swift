@@ -33,6 +33,8 @@ private final class KeyPanel: NSPanel {
 
 private struct ComposerView: View {
     let placeholder: String
+    let initial: String
+    let changed: (String) -> Void
     let send: (String) -> Void
     let close: () -> Void
     @State private var text = ""
@@ -56,13 +58,19 @@ private struct ComposerView: View {
         .frame(width: 300)
         .modifier(GlassBackground())
         .padding(6)
-        .onAppear { DispatchQueue.main.async { focused = true } }
+        .onAppear {
+            text = initial
+            DispatchQueue.main.async { focused = true }
+        }
+        .onChange(of: text) { _, new in changed(new) }
     }
 }
 
 /// Small floating text field above the strip for quick messages.
 final class ComposerController {
     private let state: AppState
+    /// What's typed so far (kept in sync by the view).
+    fileprivate var draft = ""
     private let strip: StripController
     private var panel: NSPanel?
     private var hotKey: HotKey?
@@ -74,6 +82,7 @@ final class ComposerController {
         // ⌥ , (Option + comma) anywhere on the Mac.
         hotKey = HotKey(keyCode: kVK_ANSI_Comma, modifiers: optionKey) { [weak self] in self?.toggle() }
         state.openComposer = { [weak self] m in self?.show(to: m) }
+        strip.composerFrame = { [weak self] in self?.panel?.frame }
     }
 
     func toggle() {
@@ -81,12 +90,14 @@ final class ComposerController {
     }
 
     func show(to member: Member?) {
-        close()
+        closePanel()
         let target = member ?? (state.teammates.count == 1 ? state.teammates.first : nil)
         let placeholder = target.map { "Message \($0.name)…" } ?? "Message everyone…"
-        let view = ComposerView(placeholder: placeholder,
-                                send: { [weak self] text in self?.state.sendMessage(text, to: target) },
-                                close: { [weak self] in self?.close() })
+        let kept = draft
+        let view = ComposerView(placeholder: placeholder, initial: kept,
+                                changed: { [weak self] in self?.draft = $0 },
+                                send: { [weak self] text in self?.draft = ""; self?.state.sendMessage(text, to: target) },
+                                close: { [weak self] in self?.draft = ""; self?.close() })
         let host = NSHostingView(rootView: view)
         let size = host.fittingSize
         let p = KeyPanel(contentRect: NSRect(origin: .zero, size: size),
@@ -109,11 +120,17 @@ final class ComposerController {
         // Close when clicking elsewhere.
         resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
                                                                 object: p, queue: .main) { [weak self] _ in
-            self?.close()
+            // Keep a half-written message; close only an empty box.
+            if self?.draft.isEmpty ?? true { self?.close() }
         }
     }
 
     func close() {
+        draft = ""
+        closePanel()
+    }
+
+    private func closePanel() {
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
         resignObserver = nil
         panel?.close()
