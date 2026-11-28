@@ -526,18 +526,9 @@ final class AppState: ObservableObject {
 
     func tapped(_ m: Member) {
         guard !m.isMe else { return }
-        // Peek is paused for now (it looked odd); the event type stays for later.
-        var actions: [BubbleAction] = []
-        if m.presence == .working {
-            actions.append(BubbleAction(title: "Wave", primary: false) { [weak self] in self?.wave(at: m) })
-        }
-        // Clicking someone goes straight to typing; status and today's conversation show above.
+        // One box with name, status, today's messages (on request) and the message field.
+        bubble = nil
         openComposer(m)
-        let title = m.city.isEmpty ? m.name : "\(m.name) · \(m.city)"
-        let lines = history(with: m.id)
-        bubble = Bubble(memberId: m.id, title: title, subtitle: m.statusDetails(shareTrack: true),
-                        actions: actions, duration: lines.isEmpty ? 6 : 15, trailing: m.statusLabel,
-                        history: Array(lines.suffix(8)))
     }
 
     func wave(at m: Member) {

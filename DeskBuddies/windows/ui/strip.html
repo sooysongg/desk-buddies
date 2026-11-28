@@ -62,9 +62,15 @@
   .acts button { border: 0; border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 11px; cursor: pointer;
                  background: rgba(255,255,255,0.16); color: #fff; }
   .acts button.primary { background: var(--accent); }
-  .composer input { width: 240px; box-sizing: border-box; font: inherit; font-size: 13px; padding: 8px 12px; border-radius: 12px;
-                    border: 0; outline: none; background: var(--glass); color: var(--text); backdrop-filter: blur(24px);
-                    box-shadow: 0 0 0 0.5px rgba(0,0,0,0.14), 0 6px 18px rgba(0,0,0,0.16); }
+  /* One box: name and status, song/note, today's messages (on request), message field. */
+  .composer { width: 240px; box-sizing: border-box; }
+  .composer .field { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  .composer .field:first-child { margin-top: 0; }
+  .composer input { flex: 1; min-width: 0; box-sizing: border-box; font: inherit; font-size: 12px; padding: 6px 10px;
+                    border-radius: 8px; border: 0; outline: none; background: rgba(255,255,255,0.14); color: #fff; }
+  .composer input::placeholder { color: rgba(255,255,255,0.5); }
+  .composer .wave { border: 0; border-radius: 8px; padding: 4px 8px; font-size: 14px; cursor: pointer;
+                    background: rgba(255,255,255,0.14); }
 </style>
 </head>
 <body>
@@ -309,22 +315,13 @@ function statusDetails(p) {
   if (p.note) out.push(`“${p.note}”`);
   return out.join("\n");
 }
-function showInfo(id) {
-  const p = peers.get(id); if (!p) return;
-  const acts = [];
-  if (p.presence === "working") acts.push(["Wave", () => wave(id)]);
-  const lines = history(id);
-  // Clicking someone goes straight to typing; their status and today's
-  // conversation show above the message box.
-  openComposer(id);
-  showBubble(id, p.name, statusDetails(p), acts, lines.length ? 15000 : 8000, null, statusLabel(p), lines);
-}
+function showInfo(id) { openComposer(id); }
 
 let bubbleTimer = null;
 // The slot above the strip holds at most one bubble and, while typing, the message box.
 // Bubbles never remove the message box, so a draft is never lost.
 const composerOpen = () => !!$("slot").querySelector(".composer");
-function clearBubbles() { clearTimeout(bubbleTimer); $("slot").querySelectorAll(".bubble").forEach(b => b.remove()); }
+function clearBubbles() { clearTimeout(bubbleTimer); $("slot").querySelectorAll(".bubble:not(.composer)").forEach(b => b.remove()); }
 function clearSlot() { clearTimeout(bubbleTimer); $("slot").innerHTML = ""; }
 function showBubble(id, title, text, actions, ms, onClick, trailing, lines) {
   clearBubbles();
@@ -387,18 +384,59 @@ function pointAt(b, id) {
 window.addEventListener("blur", clearBubbles);
 
 // ---------- Quick messages ----------
+// The one box: who (name left, status right), song and note, today's messages
+// behind a link, and the message field with a wave button. Incoming bubbles go
+// above it and never remove it, so a half-written message is never lost.
 function openComposer(toId) {
   const to = toId || (peers.size === 1 ? [...peers.keys()][0] : null);
-  // Already typing: keep the text, just point the box at the new person.
   const existing = $("slot").querySelector(".composer");
   const draft = existing ? existing.querySelector("input").value : "";
   if (existing) existing.remove();
   clearBubbles();
-  const box = document.createElement("div"); box.className = "composer";
-  box.innerHTML = `<input type="text" maxlength="200">`;
-  const input = box.querySelector("input");
+  const p = to ? peers.get(to) : null;
+  const box = document.createElement("div");
+  box.className = "bubble info composer";
+  const keepFocus = (el) => el.addEventListener("mousedown", (e) => e.preventDefault());
+
+  if (p) {
+    const head = document.createElement("div"); head.className = "head";
+    const name = document.createElement("b"); name.textContent = p.name;
+    const st = document.createElement("span"); st.textContent = statusLabel(p);
+    head.append(name, st); box.appendChild(head);
+    const details = statusDetails(p);
+    if (details) { const d = document.createElement("div"); d.className = "text"; d.textContent = details; box.appendChild(d); }
+    const lines = history(to);
+    if (lines.length) {
+      const h = document.createElement("div"); h.className = "history"; h.hidden = true;
+      for (const l of lines) {
+        const row = document.createElement("div"); row.className = "line" + (l.mine ? " mine" : "");
+        const time = document.createElement("time"); time.textContent = l.t;
+        const span = document.createElement("span"); span.textContent = (l.mine ? "You: " : "") + l.text;
+        row.append(time, span); h.appendChild(row);
+      }
+      const toggle = document.createElement("button"); toggle.className = "showHistory";
+      const label = () => h.hidden ? `Today's messages (${lines.length})` : "Hide messages";
+      toggle.textContent = label();
+      keepFocus(toggle);
+      toggle.onclick = (e) => { e.stopPropagation(); h.hidden = !h.hidden; toggle.textContent = label(); if (!h.hidden) h.scrollTo(0, 1e6); };
+      box.append(toggle, h);
+    }
+  }
+
+  const field = document.createElement("div"); field.className = "field";
+  const input = document.createElement("input"); input.type = "text"; input.maxLength = 200;
   input.value = draft;
-  input.placeholder = to ? `Message ${peers.get(to)?.name || "teammate"}…` : "Message everyone…";
+  input.placeholder = p ? `Message ${p.name}…` : "Message everyone…";
+  field.appendChild(input);
+  if (p && p.presence === "working") {
+    const w = document.createElement("button"); w.className = "wave"; w.textContent = "👋"; w.title = "Wave";
+    keepFocus(w);
+    w.onclick = (e) => { e.stopPropagation(); wave(to); w.disabled = true; };
+    field.appendChild(w);
+  }
+  box.appendChild(field);
+  box.onclick = (e) => e.stopPropagation();
+
   const close = () => box.remove();
   input.onkeydown = (e) => {
     if (e.key === "Enter" && input.value.trim()) {
@@ -414,8 +452,9 @@ function openComposer(toId) {
     } else if (e.key === "Escape") close();
   };
   // Leaving the box only closes it when nothing has been typed.
-  input.onblur = () => setTimeout(() => { if (box.isConnected && !input.value.trim()) close(); }, 150);
+  input.onblur = () => setTimeout(() => { if (box.isConnected && !input.value.trim() && document.activeElement !== input) close(); }, 200);
   $("slot").appendChild(box);
+  if (to) pointAt(box, to); else box.style.alignSelf = "center";
   win.setFocus().then(() => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); });
 }
 document.addEventListener("keydown", (e) => {

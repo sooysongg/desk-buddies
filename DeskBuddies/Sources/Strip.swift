@@ -356,6 +356,11 @@ final class StripController {
         }
     }
 
+    /// Screen x of a teammate's avatar centre, for pointing boxes at them.
+    func avatarMidX(_ id: String) -> CGFloat? {
+        frames[id].map { panel.frame.minX + $0.midX }
+    }
+
     private func hideBubble() {
         guard let p = bubblePanel else { return }
         bubblePanel = nil
