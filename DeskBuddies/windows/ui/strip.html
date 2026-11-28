@@ -80,20 +80,29 @@ const me = {
 const peers = new Map(); // id -> { name, presence, note, track, frame, avatar, lastSeen }
 let channel = null, joined = false;
 
-// ---------- Window size: hug the content, keep the bottom-right corner in place ----------
-let fitting = null;
-async function fit() {
-  const r = $("wrap").getBoundingClientRect();
-  const w = Math.ceil(r.width), h = Math.ceil(r.height);
-  const scale = await win.scaleFactor();
-  const pos = await win.outerPosition(), size = await win.outerSize();
-  const right = pos.x + size.width, bottom = pos.y + size.height;
-  const pw = Math.round(w * scale), ph = Math.round(h * scale);
-  if (pw === size.width && ph === size.height) return;
-  await win.setSize(new T.dpi.PhysicalSize(pw, ph));
-  await win.setPosition(new T.dpi.PhysicalPosition(right - pw, bottom - ph));
+// ---------- Window size: hug the content, grow upward from a fixed corner ----------
+// The bottom-right corner is the anchor. It only changes when the user drags the
+// strip; our own resizes ignore the move events they cause.
+let anchor = null, ourMoveUntil = 0, lastW = 0, lastH = 0;
+async function readAnchor() {
+  const p = await win.outerPosition(), s = await win.outerSize();
+  anchor = { right: p.x + s.width, bottom: p.y + s.height };
 }
-new ResizeObserver(() => { clearTimeout(fitting); fitting = setTimeout(fit, 30); }).observe($("wrap"));
+win.onMoved(async () => { if (Date.now() > ourMoveUntil) await readAnchor(); });
+
+let fitQueue = Promise.resolve();
+function fit() { fitQueue = fitQueue.then(doFit).catch(() => {}); }
+async function doFit() {
+  if (!anchor) await readAnchor();
+  const r = $("wrap").getBoundingClientRect();
+  const scale = await win.scaleFactor();
+  const pw = Math.round(Math.ceil(r.width) * scale), ph = Math.round(Math.ceil(r.height) * scale);
+  if (pw === lastW && ph === lastH) return;
+  lastW = pw; lastH = ph;
+  ourMoveUntil = Date.now() + 600;
+  await invoke("set_bounds", { x: anchor.right - pw, y: anchor.bottom - ph, width: pw, height: ph });
+}
+new ResizeObserver(fit).observe($("wrap"));
 
 // ---------- Connection (private room through an invite) ----------
 function setConn(text, ok) {

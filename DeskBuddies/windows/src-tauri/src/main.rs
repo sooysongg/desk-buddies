@@ -20,6 +20,25 @@ async fn now_playing() -> Option<String> {
     platform::now_playing()
 }
 
+/// Moves and resizes the strip in one step, so it never visibly jumps.
+#[tauri::command]
+fn set_bounds(window: tauri::WebviewWindow, x: i32, y: i32, width: u32, height: u32) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+        if let Ok(h) = window.hwnd() {
+            unsafe {
+                let _ = SetWindowPos(HWND(h.0 as _), HWND(std::ptr::null_mut()), x, y,
+                                     width as i32, height as i32, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            return;
+        }
+    }
+    let _ = window.set_size(tauri::PhysicalSize::new(width, height));
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
 #[tauri::command]
 fn open_settings(app: AppHandle) {
     show_settings(&app);
@@ -81,7 +100,7 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![idle_seconds, now_playing, open_settings])
+        .invoke_handler(tauri::generate_handler![idle_seconds, now_playing, open_settings, set_bounds])
         .setup(|app| {
             create_settings(app)?;
             let _ = app.global_shortcut().register(Shortcut::new(Some(Modifiers::ALT), Code::Comma));
