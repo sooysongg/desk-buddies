@@ -75,10 +75,11 @@ fn main() {
             let done = MenuItem::with_id(app, "offline", "Done for today", true, None::<&str>)?;
             let message = MenuItem::with_id(app, "compose", "Send a message…  Alt+,", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+            let devtools = MenuItem::with_id(app, "devtools", "Open developer tools", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Desk Buddies", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&working, &focus, &done, &sep1, &message, &settings, &sep2, &quit])?;
+            let menu = Menu::with_items(app, &[&working, &focus, &done, &sep1, &message, &settings, &sep2, &devtools, &quit])?;
 
             let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("Desk Buddies")
@@ -86,6 +87,11 @@ fn main() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => app.exit(0),
                     "settings" => show_settings(app),
+                    "devtools" => {
+                        for w in app.webview_windows().values() {
+                            w.open_devtools();
+                        }
+                    }
                     "compose" => {
                         if let Some(w) = app.get_webview_window("strip") {
                             let _ = w.set_focus();
